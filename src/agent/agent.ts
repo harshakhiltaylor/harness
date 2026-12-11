@@ -47,7 +47,8 @@ import { fit, textOf, transcript } from "./conversation.ts";
 import { page } from "./html.ts";
 import { judge } from "./judge.ts";
 import { Memory } from "./memory.ts";
-import { aside, CHECK_GOAL, DESCRIBE_BRANCH, handoff, LEARN, SUBAGENT, SUMMARIZE, systemPrompt, VERIFY } from "./prompts.ts";
+import { readSuggestions, type Suggestion } from "./pending.ts";
+import { aside, CHECK_GOAL, DESCRIBE_BRANCH, handoff, review, SUBAGENT, SUMMARIZE, systemPrompt, VERIFY } from "./prompts.ts";
 import { describeTask, type Schedule } from "./schedule.ts";
 import type { Point, Session } from "./session.ts";
 import type { Choose, ToolCall, UI } from "./types.ts";
@@ -618,11 +619,21 @@ export class Agent {
     return redact(textOf(reply.content).trim());
   }
 
-  /** What this conversation taught that's worth a note. Nothing is saved: the user decides. */
-  async learn(signal: AbortSignal): Promise<string[]> {
-    const reply = await this.request([...this.messages, { role: "user", content: LEARN }], signal, false);
-    const old = new Set(this.memory.notes());
-    return textOf(reply.content).split("\n").flatMap((l) => /^\s*[-*] (.+)$/.exec(l)?.[1]?.trim() ?? []).map(redact).filter((n) => n.length < 500 && !old.has(n)).slice(0, 5);
+  /**
+   * What this conversation taught that's worth a note or a skill. Nothing is saved: the user decides.
+   * The usual model reads the conversation as it is, which its cache has already. Another one, such as a cheaper reviewModel, gets it as text.
+   */
+  async review(signal: AbortSignal): Promise<Suggestion[]> {
+    const ask = review(this.memory.notes(), [...this.skills.keys()]);
+    const { reviewModel } = this.settings;
+    const model = reviewModel && this.openModel && reviewModel !== this.model.name ? this.openModel(reviewModel) : this.model;
+    if (model !== this.model) await model.prepare();
+    const messages: Message[] = model === this.model
+      ? [...this.messages, { role: "user", content: ask }]
+      : [{ role: "user", content: `<conversation>\n${clip(transcript(this.messages), Math.floor(model.inputLimit * 2))}\n</conversation>\n\n${ask}` }];
+    const reply = await this.request(messages, signal, false, model);
+    const notes = new Set(this.memory.notes());
+    return readSuggestions(textOf(reply.content)).filter((s) => (s.kind === "note" ? !notes.has(s.text) : !this.skills.has(s.name)));
   }
 
   /** What takes up room in the conversation, largest first. */
@@ -1044,17 +1055,17 @@ export class Agent {
     return true;
   }
 
-  private async request(messages: Message[], signal: AbortSignal, show: boolean): Promise<ModelReply> {
+  private async request(messages: Message[], signal: AbortSignal, show: boolean, model = this.model): Promise<ModelReply> {
     const { effort, maxCostUsd } = this.settings;
-    if (this.model.paid && this.budget.usd >= maxCostUsd) {
+    if (model.paid && this.budget.usd >= maxCostUsd) {
       throw new LimitError(`Stopped: this session has used its $${maxCostUsd} budget (maxCostUsd in settings).`);
     }
     const fixed = estimateTokens(this.session.system) + (show ? estimateTokens(this.toolSpecs) : 0);
-    const span = this.trace?.start(`chat ${this.model.name}`, this.span, { "gen_ai.operation.name": "chat", "gen_ai.request.model": this.model.name });
-    const reply = await this.model.complete({
+    const span = this.trace?.start(`chat ${model.name}`, this.span, { "gen_ai.operation.name": "chat", "gen_ai.request.model": model.name });
+    const reply = await model.complete({
       system: this.session.system,
       tools: this.toolSpecs,
-      messages: fit(messages, this.inputLimit - fixed),
+      messages: fit(messages, (model === this.model ? this.inputLimit : model.inputLimit) - fixed),
       effort,
       useTools: show,
       signal,

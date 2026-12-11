@@ -99,6 +99,10 @@ const Settings = z.strictObject({
   memoryLimit: z.number().int().min(500).max(50_000).default(4000),
   // Skills the agent wrote are put away after this many days without use. 0 keeps them.
   skillArchiveDays: z.number().int().min(0).default(30),
+  // After this many requests, a look back over the conversation suggests notes and skills, which wait for you. 0 turns it off.
+  reviewEvery: z.number().int().min(0).default(10),
+  // The model for that look back, such as a cheaper one. Defaults to the one in use.
+  reviewModel: ModelName.optional(),
   // The model to plan with in plan mode. The usual one then carries the plan out.
   planModel: ModelName.optional(),
   // The model to offer the work to when the usual one gets stuck.

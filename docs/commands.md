@@ -19,7 +19,8 @@ Type these in a session. `/help` shows the same list. [Skills](extending.md#skil
 | `/handoff <goal>` | Goes on in a [new conversation](ways-of-working.md#a-fresh-start) that knows only what the goal needs |
 | `/btw <question>` | Asks something [on the side](ways-of-working.md#a-question-on-the-side), even while the model works |
 | `/search <words>` | Finds something in [earlier conversations](ways-of-working.md#looking-back) here, and goes on with one |
-| `/learn` | Looks for lessons in this conversation, and lets you [choose which to keep](ways-of-working.md#looking-back) |
+| `/learn` | Looks for lessons in this conversation, and lets you [choose which to keep](ways-of-working.md#looking-back) as notes or skills |
+| `/pending` | Goes through the notes and skills that [looking back](ways-of-working.md#looking-back) suggested |
 | `/context` | Shows how full the conversation is, and what fills it |
 | `/export [file]` | Saves the conversation as Markdown, or as a web page if the name ends in `.html` |
 | `/copy` | Copies the last answer |

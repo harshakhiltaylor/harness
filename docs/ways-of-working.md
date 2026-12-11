@@ -101,7 +101,9 @@ Changes to more than three files at once are ignored, since those come from `git
 
 `/search database migration` finds earlier conversations in this folder by what was asked and answered, and continues the one you pick. The model can search them too, with `Recall`. This compares words on your computer and costs nothing.
 
-`/learn` asks the model what this conversation taught: corrections you made, commands that worked, traps. You choose which of its suggestions become [notes](extending.md#memory). Nothing is kept without you, because notes reach every later conversation.
+`/learn` asks the model what this conversation taught: corrections you made, commands that worked, traps, and ways of working worth repeating. You go through its suggestions one by one and keep each as a [note](extending.md#memory) or a [skill](extending.md#skills-the-agent-writes), drop it, or decide later. Nothing is kept without you, because notes and skills reach every later conversation.
+
+The harness also looks back by itself every 10 requests (`reviewEvery`), while you go on working. What it finds waits, and it tells you; `/pending` goes through it the same way. It doesn't look back once there is [text from outside](permissions.md#text-from-outside) in the conversation, since that could have planted what it suggests. Each look back is one more request to the model, which costs money with Claude. `reviewModel` can name a cheaper model for it, which then gets the conversation as text.
 
 ## Reviews
 

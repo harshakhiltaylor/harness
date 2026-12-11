@@ -7,6 +7,7 @@ import { Agent, LimitError } from "../agent/agent.ts";
 import { Schedule } from "../agent/schedule.ts";
 import { Session } from "../agent/session.ts";
 import type { Command } from "../commands/command.ts";
+import { Pending } from "../agent/pending.ts";
 import { conversationCommands } from "../commands/conversation.ts";
 import { recallCommands } from "../commands/recall.ts";
 import { settingsCommands } from "../commands/settings.ts";
@@ -96,6 +97,10 @@ export class App implements Host {
   private comments: Comment[] = [];
   /** Ends the wait for the user early. */
   private wake = () => {};
+  /** Requests since the last look back. */
+  private sinceReview = 0;
+  /** The look back that's under way, if any. */
+  reviewing: Promise<void> | null = null;
 
   constructor(parts: Parts) {
     this.parts = parts;
@@ -257,7 +262,9 @@ export class App implements Host {
       const { text: line, plain } = next;
       if (line === "/exit" && !plain) return;
       try {
-        if (plain) await this.run((signal) => this.agent.send(line, signal));
+        if (plain) {
+          if (await this.run((signal) => this.agent.send(line, signal))) this.lookBack();
+        }
         else if (line.startsWith("/")) await this.command(line);
         else if (line.startsWith("!")) this.shell(line.slice(1).trim());
         else if (line) {
@@ -267,11 +274,28 @@ export class App implements Host {
             stopped = signal.aborted;
           });
           if (stopped && this.front.takeBack && this.agent.withdraw()) this.front.takeBack(line);
+          else if (!stopped) this.lookBack();
         }
       } catch (err) {
         this.front.result(this.front.theme.paint("error", printable(explain(err))));
       }
     }
+  }
+
+  /**
+   * Every so many requests, looks back over the conversation for notes and skills worth keeping, while the user goes on.
+   * What it finds waits for /pending. Not after text from outside: that could have planted what it suggests.
+   */
+  private lookBack() {
+    const { reviewEvery } = this.parts.settings;
+    const { root, stateDir } = this.parts;
+    if (!reviewEvery || ++this.sinceReview < reviewEvery || this.reviewing || this.agent.heardOutsiders) return;
+    this.sinceReview = 0;
+    this.reviewing = this.agent.review(new AbortController().signal).then((found) => {
+      const added = new Pending(root, stateDir).add(found);
+      if (added) this.ui.info(`Looking back at this conversation found ${added} thing${added > 1 ? "s" : ""} that may be worth keeping. /pending shows them; nothing is kept without you.`);
+    }).catch(() => {}) // it can try again later
+      .finally(() => (this.reviewing = null));
   }
 
   get watching(): boolean {

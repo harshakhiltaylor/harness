@@ -50,6 +50,8 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `scripts` | `true` | Lets the model write [scripts](orchestration.md#scripts) that call its tools |
 | `autoMemory` | `false` | Lets the model keep [notes](extending.md#memory) without asking |
 | `memoryLimit` | `4000` | The most characters of [notes](extending.md#memory) that every conversation gets |
+| `reviewEvery` | `10` | Every this many requests, [looks back](ways-of-working.md#looking-back) for notes and skills worth keeping. `0` turns it off |
+| `reviewModel` | | The model for that, such as a cheaper one. Defaults to the one in use |
 | `skillArchiveDays` | `30` | Puts away [skills the agent made](extending.md#skills-the-agent-writes) after this many days without use. `0` keeps them |
 | `web` | `false` | Lets the model [use the web](tools.md#the-web) |
 | `outsideGuard` | `true` | Asks before anything that could carry information out, once there is [text from outside](permissions.md#text-from-outside) in the conversation |
@@ -120,5 +122,6 @@ These go under `ui`.
 | `plugins/` | Installed plugins |
 | `sessions/` | Conversations, undo data and audit logs |
 | `memory/`, `history/` | Notes and typed requests, per project |
+| `pending/` | Notes and skills that wait for you to decide, per project |
 | `mcp-sign-in/` | Sign-ins to [MCP servers](extending.md#mcp-servers) |
 | `index/` | What `embedModel` worked out about your code, per project |
