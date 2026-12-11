@@ -6,6 +6,7 @@ import { systemPrompt } from "./agent/prompts.ts";
 import { Session } from "./agent/session.ts";
 import type { UI } from "./agent/types.ts";
 import { App, explain, toMode } from "./app/app.ts";
+import { readGoal } from "./commands/work.ts";
 import { loadSettings, projectSlug, RULE, STATE_DIR } from "./config/settings.ts";
 import { loadTasks, report, runAll } from "./evals/run.ts";
 import { connectMcp } from "./extensions/mcp.ts";
@@ -40,6 +41,8 @@ const USAGE = `Usage: harness [options]
   -m, --mode <mode>      default, acceptEdits, plan or auto
   -M, --model <model>    A Claude model, or a local one such as ollama/qwen3-coder:30b
   -w, --web              Let the model search the web and open pages
+      --profile <name>   Use a named set of settings
+      --watch            Act on comments that end in AI! or AI? when you save them in your editor
       --fullscreen       Use the whole window, with its own scrolling
       --plain            Use the simple interface
       --rpc              For other programs: commands and events as JSON, one a line
@@ -59,6 +62,8 @@ async function main() {
       model: { type: "string", short: "M" },
       repeat: { type: "string" },
       web: { type: "boolean", short: "w" },
+      profile: { type: "string" },
+      watch: { type: "boolean" },
       fullscreen: { type: "boolean" },
       plain: { type: "boolean" },
       rpc: { type: "boolean" },
@@ -72,7 +77,7 @@ async function main() {
   if (!["text", "json", "stream-json"].includes(values.output)) throw new Error("--output takes text, json or stream-json.");
 
   const root = openWorkspace(process.cwd());
-  const settings = loadSettings(root);
+  const settings = loadSettings(root, STATE_DIR, values.profile);
   applyPlugins(settings);
   if (values.mode) settings.mode = toMode(values.mode);
   if (values.web) settings.web = true;
@@ -135,6 +140,7 @@ async function main() {
   app.front.welcome({ model: model.name, folder: root, notes: previous ? ["Continuing the latest conversation."] : [] });
   if (!sandboxAvailable()) app.front.ui.info("No OS sandbox on this system: Bash and Grep are disabled.");
   await app.check(model);
+  if (values.watch) await app.command("/watch on");
   if (values.resume) await app.resume();
   else await app.offerToGoOn();
   await app.loop();
@@ -172,10 +178,13 @@ async function printOnce(app: App, prompt: string, format: string, model: Model,
     app.setOutput({ ...jsonEvents(event), info: (message) => (notices.push(message), event("notice", { message })) });
   } else if (structured) app.setOutput({ text() {} }); // only the JSON belongs in the output
   let answer = "";
-  // A workflow can be run by name here too.
+  // A workflow can be run by name here too, and a goal pursued.
   const [, name = "", argument = ""] = /^\/(\S+)\s*([\s\S]*)$/.exec(prompt) ?? [];
   if (app.parts.workflows?.has(name)) answer = (await app.check(model)) ? ((await app.workflow(name, argument)) ?? "") : "";
-  const ok = app.parts.workflows?.has(name) ? answer !== "" : (await app.check(model)) && (await app.run(async (signal) => {
+  const aim = name === "goal" && !structured ? readGoal(argument) : null;
+  const ok = aim ? (await app.check(model)) && (await app.run(async (signal) => {
+    if (await app.agent.pursue(aim.goal, aim.command, signal)) answer = app.agent.lastAnswer() || "Done.";
+  })) : app.parts.workflows?.has(name) ? answer !== "" : (await app.check(model)) && (await app.run(async (signal) => {
     answer = await app.agent.send(structured ? `${prompt}\n\n[harness] ${structured.request}` : prompt, signal);
     for (let i = 0; structured && !structured.given() && !signal.aborted && i < 2; i++) answer = await app.agent.send(`[harness] ${structured.request}`, signal);
   }));

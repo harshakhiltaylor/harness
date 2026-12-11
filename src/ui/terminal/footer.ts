@@ -12,7 +12,7 @@ const MODES: Record<string, [string, Role]> = {
 
 export function footer(theme: Theme, columns: number, s: Status, extra: { vim: string; hint: string; shell: boolean }): string {
   const [name, role] = MODES[s.mode] ?? ["? for shortcuts", "dim" as Role];
-  const mode = theme.paint(role, name) + (role === "dim" ? "" : theme.paint("dim", " (shift+tab to cycle)"));
+  const mode = theme.paint(role, name) + (role === "dim" ? "" : theme.paint("dim", " (shift+tab to cycle)")) + (s.role ? theme.paint("plan", ` · role ${clean(s.role)}`) : "");
   const left = `  ${extra.vim ? theme.paint("dim", `-- ${extra.vim.toUpperCase()} -- `) : ""}${
     extra.hint ? theme.paint("warn", extra.hint) : extra.shell ? theme.paint("error", "! for shell mode") : mode}`;
   const used = `${Math.round((s.contextTokens / s.contextLimit) * 100)}% context used`;

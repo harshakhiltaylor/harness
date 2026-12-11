@@ -5,6 +5,8 @@ import type { Theme } from "./theme.ts";
 /** Shown in the status line and given to a custom status line command. */
 export interface Status {
   mode: string;
+  /** Empty for none. */
+  role?: string;
   model: string;
   contextTokens: number;
   contextLimit: number;

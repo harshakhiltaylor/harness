@@ -10,17 +10,19 @@ import type { Command } from "../commands/command.ts";
 import { conversationCommands } from "../commands/conversation.ts";
 import { settingsCommands } from "../commands/settings.ts";
 import { statusCommands } from "../commands/status.ts";
+import { workCommands } from "../commands/work.ts";
 import type { Mode, Settings } from "../config/settings.ts";
 import type { McpConnection } from "../extensions/mcp.ts";
 import type { Extensions } from "../extensions/custom.ts";
 import { loadWorkflows, type Workflow } from "../extensions/workflows.ts";
-import { type AgentKind, loadAgentKinds, loadSkills, loadStyles, type Skill, type Style } from "../extensions/skills.ts";
+import { type AgentKind, loadAgentKinds, loadSkills, loadStyles, type Role, type Skill, type Style } from "../extensions/skills.ts";
 import { type Model, ModelError } from "../models/model.ts";
 import { openModel } from "../models/open.ts";
 import { clip, printable, redact } from "../safety/text.ts";
 import type { Tool } from "../tools/tool.ts";
 import type { LanguageServers } from "../tools/code/lsp.ts";
 import type { Extras, Frontend, Host, Status, Typed } from "../ui/frontend.ts";
+import { type Comment, Watcher, watchRequest } from "./watch.ts";
 
 export const MODES: Mode[] = ["default", "acceptEdits", "plan", "auto"];
 
@@ -83,6 +85,11 @@ export class App implements Host {
   private fileList: { at: number; files: string[] } = { at: 0, files: [] };
   private branch = "";
   style: Style | null = null;
+  role: Role | null = null;
+  private watcher: Watcher | null = null;
+  private comments: Comment[] = [];
+  /** Ends the wait for the user early. */
+  private wake = () => {};
 
   constructor(parts: Parts) {
     this.parts = parts;
@@ -108,6 +115,7 @@ export class App implements Host {
       extraTools: this.parts.extraTools ?? [], workflows: this.parts.workflows ?? new Map(), ...(this.parts.extensions ? { extensions: this.parts.extensions } : {}),
     });
     if (this.style) agent.setStyle(this.style);
+    if (this.role) agent.setRole(this.role);
     return agent;
   }
 
@@ -122,7 +130,7 @@ export class App implements Host {
 
   status(): Status {
     return {
-      mode: this.agent.mode, model: this.agent.model.name, contextTokens: this.agent.contextTokens, contextLimit: this.agent.compactAt,
+      mode: this.agent.mode, role: this.agent.roleName, model: this.agent.model.name, contextTokens: this.agent.contextTokens, contextLimit: this.agent.compactAt,
       costUsd: this.budget.usd, project: path.basename(this.parts.root), branch: this.branch,
     };
   }
@@ -194,6 +202,7 @@ export class App implements Host {
   /** Runs something that can be interrupted. Returns false if it failed. */
   async run(work: (signal: AbortSignal) => Promise<unknown>): Promise<boolean> {
     const controller = new AbortController();
+    this.watcher?.pause();
     this.front.busy({
       interrupt: () => controller.abort(),
       // Commands wait for the agent to finish; anything else reaches it right away.
@@ -213,6 +222,7 @@ export class App implements Host {
       this.queued.unshift(...this.agent.unread().map((text) => ({ text, plain: true }))); // becomes the next request
       this.branch = this.currentBranch();
       this.front.busy(null);
+      this.watcher?.resume();
     }
   }
 
@@ -233,15 +243,39 @@ export class App implements Host {
     }
   }
 
+  get watching(): boolean {
+    return this.watcher !== null;
+  }
+
+  /** Starts or stops acting on comments saved in the user's editor. */
+  watch(on: boolean) {
+    this.watcher?.close();
+    this.watcher = on ? new Watcher(this.parts.root, (name) => this.agent.mayRead(name), (found) => {
+      this.comments.push(...found);
+      this.wake();
+    }) : null;
+    this.comments = [];
+  }
+
+  /** Shows text like an answer. */
+  say = (text: string) => this.ui.text(text);
+
   /** Waits for the user, or for a scheduled prompt that's due. A plain one is never run as a command. */
   private async next(): Promise<Line | null> {
     const wait = this.schedule.wait();
     const due = new AbortController();
     const timer = wait === null ? undefined : setTimeout(() => due.abort(), wait);
+    this.wake = () => due.abort();
+    if (this.comments.length) due.abort();
     const line = await this.front.read(due.signal);
     clearTimeout(timer);
     if (line === null) return null;
     if (line !== "" || !due.signal.aborted) return toLine(line);
+    if (this.comments.length) {
+      const found = this.comments.splice(0);
+      this.front.print(this.front.theme.paint("dim", `\nFrom your editor: ${printable(found.map((c) => `${c.file}:${c.line} ${c.text}`).join("; "))}`));
+      return { text: watchRequest(found), plain: true };
+    }
     const task = this.schedule.take();
     if (!task) return { text: "", plain: true };
     this.front.print(this.front.theme.paint("dim", `\nScheduled: ${printable(task.prompt)}`));
@@ -301,7 +335,7 @@ export class App implements Host {
 
   list = (items: string[], empty: string) => this.print(items.length ? items.join("\n") : empty);
 
-  readonly commandTable: Record<string, Command> = { ...conversationCommands(this), ...settingsCommands(this), ...statusCommands(this) };
+  readonly commandTable: Record<string, Command> = { ...conversationCommands(this), ...settingsCommands(this), ...statusCommands(this), ...workCommands(this) };
 
   async resume() {
     const list = Session.list(this.parts.root, this.parts.stateDir).slice(0, 15);
@@ -323,6 +357,7 @@ export class App implements Host {
   }
 
   async close() {
+    this.watcher?.close();
     await this.agent.endSession().catch(() => {});
     this.front.close();
     this.parts.extensions?.close();
