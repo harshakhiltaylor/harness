@@ -1,0 +1,132 @@
+# Extending it
+
+Your own additions go in `~/.harness`. A project can bring its own in `.harness` or `.claude`. If names clash, yours win.
+
+## Instructions
+
+`AGENTS.md` in a project (or `CLAUDE.md`) tells the model how to work there: how to build and test, and conventions it can't guess. `/init` writes one. `~/.harness/AGENTS.md` is for every project.
+
+- A line with only `@docs/style.md` pulls in that file. It has to be in the project, and can't hold credentials.
+- A subfolder can have its own. The model gets it when it first reads or edits a file there.
+
+## Skills and commands
+
+A skill is a set of instructions for one kind of task. The model sees its name and description, and loads the rest when it needs it.
+
+`~/.harness/skills/release-notes/SKILL.md`:
+
+```markdown
+---
+name: release-notes
+description: Write release notes. Use when asked to prepare a release.
+---
+Write release notes for $ARGUMENTS from the commits since the last tag.
+Group them by what changes for users.
+```
+
+You can also start it with `/release-notes 2.1`. What you type after the name replaces `$ARGUMENTS`.
+
+To have one that only runs when you type it, add `disable-model-invocation: true`, or put it in `commands/<name>.md` instead.
+
+## Agent types
+
+A kind of [subagent](tools.md#subagents), in `~/.harness/agents/<name>.md`:
+
+```markdown
+---
+description: Checks database changes. Use after editing a migration.
+tools: Read, Grep, Glob
+model: claude-sonnet-5-5
+read-only: true
+---
+You check database migrations. Look for locks on large tables and for steps that can't be undone.
+```
+
+Everything but the description is optional. A type that comes with a project can't choose its model, because that decides where your code is sent.
+
+## Output styles
+
+How answers are written. `/style` chooses one, and `outputStyle` in the settings makes it the default.
+
+| Style | Answers |
+| --- | --- |
+| `default` | The normal way |
+| `concise` | As short as possible |
+| `explanatory` | Explain the reasons behind the code |
+| `learning` | Leave small, interesting parts for you to write |
+
+Add your own as `~/.harness/styles/<name>.md`, with a `description` at the top. Styles in a project are ignored.
+
+## Hooks
+
+Your own commands, run at set moments. Each gets the details as JSON on stdin, and has 30 seconds. Exiting with anything but 0 is an objection, and what it wrote to stderr is the reason.
+
+```json
+{
+  "hooks": {
+    "preToolUse": [{ "command": "./check-command.sh", "tools": "Bash" }],
+    "postToolUse": [{ "command": "npm run lint", "tools": "Edit|Write" }],
+    "stop": ["npm test"]
+  }
+}
+```
+
+| Hook | Runs | If it objects |
+| --- | --- | --- |
+| `sessionStart` | Before the first request. What it prints is added to the conversation. | Ignored |
+| `promptSubmit` | Before each request. What it prints is added. | The request isn't sent |
+| `preToolUse` | Before a tool call | The call is blocked |
+| `postToolUse` | After a tool call that worked | The model is told |
+| `stop` | When the model is done | The model is told and goes on, at most 3 times |
+| `subagentStop` | When a subagent is done | The same |
+| `notify` | When the harness waits for an approval | Ignored |
+| `sessionEnd` | When you quit | Ignored |
+
+`tools` limits a hook to some tools. `*` stands for any text, as in `mcp__github__*`.
+
+**Hooks run outside the sandbox with your full access.** Only your settings and plugins you installed can add them.
+
+## MCP servers
+
+They give the model more tools.
+
+```json
+{
+  "mcpServers": {
+    "files": { "command": "some-mcp-server", "args": ["--read-only"], "env": { "TOKEN": "${FILES_TOKEN}" } },
+    "docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" } }
+  }
+}
+```
+
+`${NAME}` is filled in from your environment. `/mcp` shows whether the servers are connected.
+
+Their tools ask before each use. Allow the ones you trust with a rule such as `mcp__docs__search`. **A server that runs as a program has your full access,** so only add ones you trust.
+
+## Plugins
+
+A plugin is a folder or git repository that bundles skills, commands, agent types, hooks and MCP servers. It has a `plugin.json`:
+
+```json
+{
+  "name": "team",
+  "description": "What our team uses",
+  "hooks": { "postToolUse": [{ "command": "$PLUGIN_ROOT/format.sh", "tools": "Edit|Write" }] }
+}
+```
+
+```bash
+harness plugin install <folder or git address>   # shows what's in it, then asks
+harness plugin list
+harness plugin remove team
+```
+
+The names of its skills start with the plugin's name, as in `/team:release`.
+
+## Memory
+
+The model can ask to keep a short note about a project, such as a decision you made. You approve each one. Later conversations start with these notes. `/memory` shows them, and `/memory forget 2` removes one.
+
+Longer details go under a topic, such as `deploy`. Conversations start with only the names of topics, and the model opens one when it needs it. `/memory deploy` shows it.
+
+With `"autoMemory": true` the model keeps notes without asking, and tells you about each. **A file in a project can talk the model into saving a bad note,** which later conversations then believe. So it's off by default, and it asks again once the conversation has used the web, an MCP server or a command with internet access, and in conversations you resume.
