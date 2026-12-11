@@ -40,6 +40,7 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `maxTurns` | `50` | Steps for one request |
 | `maxCostUsd` | `5` | Dollars for one session. Only Claude is counted. |
 | `compactAtTokens` | `150000` | The size at which the conversation is summarized. Smaller for models that hold less. |
+| `pruneOutput` | `true` | Takes [long output of earlier tool calls](local-models.md#conversation-size) out once the conversation is half that size |
 
 ## What the model may do
 

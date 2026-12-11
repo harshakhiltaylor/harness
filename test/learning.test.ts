@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pruned } from "../src/agent/conversation.ts";
 import { instructionsIn } from "../src/agent/instructions.ts";
 import { Memory } from "../src/agent/memory.ts";
 import { Pending, readSuggestions } from "../src/agent/pending.ts";
@@ -227,4 +228,39 @@ test("subagents look up only the tools they may use", async () => {
   assert.doesNotMatch(find.description, /Remember|WriteSkill|Schedule/);
   assert.match(lastResult(t.api.requests[2]).content, /no tool named Remember/);
   assert.doesNotMatch(lastResult(t.api.requests[3]).content, /no tool named/);
+});
+
+test("long output of earlier tool calls is taken out, and the calls stay", () => {
+  const call = (id: string) => ({ role: "assistant" as const, content: [{ type: "tool_use" as const, id, name: "Read", input: { path: "a.txt" } }] });
+  const result = (id: string, text: string) => ({ role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: id, content: text }] });
+  const messages = [{ role: "user" as const, content: "go" }, call("1"), result("1", "x".repeat(5000)), call("2"), result("2", "short"), call("3"), result("3", "y".repeat(5000))];
+  const { messages: after, freed, calls } = pruned(messages, 5);
+  assert.match((after[2]!.content as any)[0].content, /^\[harness\] Output taken out to save room \(5,002 characters\)\. Run Read again/);
+  assert.equal(after[4], messages[4]);
+  assert.equal(after[6], messages[6]); // among the latest
+  assert.ok(freed > 1000);
+  assert.deepEqual(calls.map((c: any) => c.id), ["1"]);
+  assert.equal(pruned(after, 5).freed, 0); // nothing twice
+});
+
+test("once the conversation is half way to a summary, old output goes, and a file read then has to be read again", async () => {
+  fs.writeFileSync(path.join(root, "big.txt"), `${"a line of text that takes up some room in the file\n".repeat(1000)}`);
+  const glob = { ...use("Glob", { pattern: "*.txt" }), inputTokens: 15_000 }; // as the server would count the conversation
+  const t = await setup([
+    use("Read", { path: "big.txt" }), glob, glob, glob, glob, glob,
+    use("Edit", { path: "big.txt", old_text: "a line", new_text: "one line" }),
+    { text: "done" },
+  ], { ...yes, settings: { compactAtTokens: 20_000 } });
+  await t.send("look at big.txt");
+  const sent = (n: number) => JSON.stringify(t.api.requests[n].messages);
+  assert.doesNotMatch(sent(5), /Output taken out/); // still among the latest steps
+  assert.match(sent(6), /Output taken out to save room \([\d,]+ characters\)\. Run Read again/);
+  assert.match(lastResult(t.api.requests[7]).content, /read the file before changing it/);
+  assert.equal(t.log.info.some((i) => /Summarizing/.test(i)), false);
+
+  const off = await setup([use("Read", { path: "big.txt" }), glob, glob, glob, glob, glob, { text: "done" }], { settings: { compactAtTokens: 20_000, pruneOutput: false } });
+  await off.send("look");
+  assert.doesNotMatch(JSON.stringify(off.api.requests.at(-1).messages), /Output taken out/);
+  assert.ok(off.agent.prune(2) > 1000); // as /prune does
+  assert.equal(off.agent.prune(2), 0);
 });

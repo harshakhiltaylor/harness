@@ -16,6 +16,7 @@ Type these in a session. `/help` shows the same list. [Skills](extending.md#skil
 | `/redo` | Does again what `/undo` took back, until the next request that changes files |
 | `/diff` | Shows everything the model's edits changed |
 | `/compact [what to keep]` | Replaces all but the latest messages with a summary |
+| `/prune` | Takes [long output of earlier tool calls](local-models.md#conversation-size) out of the conversation, keeping the calls and the latest steps |
 | `/handoff <goal>` | Goes on in a [new conversation](ways-of-working.md#a-fresh-start) that knows only what the goal needs |
 | `/btw <question>` | Asks something [on the side](ways-of-working.md#a-question-on-the-side), even while the model works |
 | `/search <words>` | Finds something in [earlier conversations](ways-of-working.md#looking-back) here, and goes on with one |

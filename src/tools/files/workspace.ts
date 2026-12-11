@@ -143,6 +143,11 @@ export class Workspace {
     }
   }
 
+  /** The model no longer has this file's content, so it must read it again before changing it. */
+  unsee(file: string) {
+    this.seen.delete(file);
+  }
+
   /** After compaction the model no longer has the file contents, so it must read again. */
   forgetSeen() {
     this.seen.clear();

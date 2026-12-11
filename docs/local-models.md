@@ -47,6 +47,8 @@ Anything with an OpenAI-style API works. A name from the table above changes tha
 
 When the conversation is nearly full, older tool output is shortened, and all but the latest steps are summarized.
 
+Before that, once the conversation is half way to being summarized, long output of earlier tool calls is taken out for good: a file the model read, a long test run. The calls stay, with a line saying how long the output was, so the model knows what it did and can run one again. The latest five steps keep everything, and a file whose content was taken out has to be read again before it's changed. Summarizing costs a request and loses details, so this puts it off. It happens only when it frees at least 4,000 tokens, since with Claude each time costs the cache. `/prune` does it right away, and `"pruneOutput": false` turns it off.
+
 The descriptions of all tools take about 4,000 tokens, half of what an 8K model holds. So when they'd take more than a tenth, the model is told only about the main ones: reading, editing, searching, commands, the task list, questions, plans and skills. `FindTools` lists the others by name with one line each, and shows how to call one when the model needs it. A model that calls one by name right away gets it too, and every call goes through the same checks. `"leanTools": "on"` does this for any model, and `"off"` never.
 
 [Scripts and workflows](orchestration.md) help small models most. A script keeps long results out of the conversation, and a workflow keeps the steps in order. [Comparing models](evals.md) shows which of your models is up to the work.

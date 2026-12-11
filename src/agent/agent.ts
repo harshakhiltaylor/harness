@@ -43,7 +43,7 @@ import { planTool } from "../tools/user/plan.ts";
 import { WEB_FETCH } from "../tools/web/fetch.ts";
 import { webSearchTool } from "../tools/web/search.ts";
 import { todoTool } from "../tools/user/todo.ts";
-import { fit, textOf, transcript } from "./conversation.ts";
+import { fit, pruned, textOf, transcript } from "./conversation.ts";
 import { page } from "./html.ts";
 import { judge } from "./judge.ts";
 import { Memory } from "./memory.ts";
@@ -98,6 +98,10 @@ const MAIN_TOOLS = new Set(["Read", "Edit", "Write", "Glob", "Grep", "Bash", "To
 /** Tools that act for the main agent, or only make sense there. */
 const NOT_FOR_SUBAGENTS = new Set(["Agent", "Todo", "Skill", "WriteSkill", "AskUser", "Plan", "Remember", "Schedule", "Answer"]);
 const GOAL_ROUNDS = 10;
+/** Messages at the end whose tool output always stays: the latest steps. */
+const KEEP_OUTPUT = 10;
+/** Taking out less than this many tokens would cost a model's cache more than it saves. */
+const WORTH_PRUNING = 4000;
 
 /** A command that only shows something proves nothing about whether the code works. */
 const looksOnly = (command: string) => {
@@ -893,6 +897,7 @@ export class Agent {
       if (turn >= this.settings.maxTurns) {
         return stop(`Stopped: reached the limit of ${this.settings.maxTurns} steps for one request.`);
       }
+      if (this.settings.pruneOutput && this.contextTokens > this.compactAt / 2) this.prune(KEEP_OUTPUT, WORTH_PRUNING);
       if (this.contextTokens > this.compactAt) {
         if (++compactions > 3) return stop("Stopped: the conversation keeps refilling right after being summarized.");
         if (!(await this.compact(signal, prompt))) return "";
@@ -1039,6 +1044,23 @@ export class Agent {
       const content = m.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking"); // only valid in the original conversation
       return content.length ? [{ ...m, content }] : [];
     });
+  }
+
+  /**
+   * Takes long tool output out of the conversation, apart from the latest steps. Summarizing loses details and costs a request,
+   * so doing this first puts that off. Returns about how many tokens it freed, or 0 if that would be less than `least`.
+   */
+  prune(keep = KEEP_OUTPUT, least = 0): number {
+    const { messages, freed, calls } = pruned(this.messages, Math.max(1, this.messages.length - keep));
+    if (!freed || freed < least) return 0;
+    this.replace(messages);
+    for (const call of calls) {
+      if (call.type !== "tool_use" || call.name !== "Read") continue;
+      try {
+        this.workspace.unsee(this.workspace.resolve((call.input as { path: string }).path));
+      } catch {} // it's gone, or can't be read any more
+    }
+    return freed;
   }
 
   /** Replaces all but the latest messages with a summary. Returns false if that didn't work. */

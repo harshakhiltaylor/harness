@@ -87,6 +87,8 @@ const Settings = z.strictObject({
   maxTurns: z.number().int().positive().default(50),
   maxCostUsd: z.number().positive().default(5),
   compactAtTokens: z.number().int().min(20_000).default(150_000),
+  // Takes long output of earlier tool calls out of the conversation once it's half way to being summarized. The calls stay.
+  pruneOutput: z.boolean().default(true),
   // Lets the model search the web and open pages. Off by default: search text leaves this computer.
   web: z.boolean().default(false),
   // Where models without their own web search look things up, such as your own SearXNG. %s stands for the query.
