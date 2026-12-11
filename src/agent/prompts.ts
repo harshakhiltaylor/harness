@@ -24,5 +24,17 @@ what is left to do. Write only the summary.`;
 export const DESCRIBE_BRANCH = `The user is leaving this line of work to go on from another point in the conversation. In at most ten \
 lines, write down what the other line should know: what was tried here, what came of it, and what to avoid or reuse. Write only that.`;
 
+export const handoff = (goal: string) => `The user wants to go on in a new conversation that starts empty, with this goal:
+
+${goal}
+
+Write down what an agent needs to know for that, and only that: the relevant files with paths, what was found out, decisions and why \
+they were made, limits the user set, what was tried and didn't work, and what is still open. Leave out everything that doesn't matter \
+for the goal. Don't start working on it. Write only the notes.`;
+
+export const CHECK_GOAL = `Check whether a goal has been reached in this project. Look at the files themselves; don't believe claims. \
+You can read and search, but not change anything or run programs. If part of it can only be proven by running something, judge by the code and say so. \
+The goal counts as reached only if every part of it is.`;
+
 export const SUBAGENT = `You are a subagent working for another agent, which sees only your final message. Make that message complete: \
 what you found or changed, with file paths and line numbers, and anything you couldn't settle.`;

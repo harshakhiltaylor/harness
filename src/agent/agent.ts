@@ -22,6 +22,7 @@ import { repairInput } from "../models/repair.ts";
 import { isInside, isSecret, realPath } from "../safety/paths.ts";
 import { type Action, approvalKey, decide, type Decision, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
+import { consultTool } from "../tools/agent/consult.ts";
 import { onDemandTools } from "../tools/agent/on-demand.ts";
 import { rememberTool } from "../tools/agent/remember.ts";
 import { scheduleTool } from "../tools/agent/schedule.ts";
@@ -42,13 +43,14 @@ import { fit, textOf, transcript } from "./conversation.ts";
 import { page } from "./html.ts";
 import { judge } from "./judge.ts";
 import { Memory } from "./memory.ts";
-import { SUBAGENT, SUMMARIZE, DESCRIBE_BRANCH, systemPrompt } from "./prompts.ts";
+import { CHECK_GOAL, DESCRIBE_BRANCH, handoff, SUBAGENT, SUMMARIZE, systemPrompt } from "./prompts.ts";
 import { describeTask, type Schedule } from "./schedule.ts";
 import type { Point, Session } from "./session.ts";
 import type { Choose, ToolCall, UI } from "./types.ts";
-import { type CheckResult, runChecks } from "./checks.ts";
+import { type CheckResult, runCheck, runChecks } from "./checks.ts";
 import { commitFiles, uncommitted } from "./commit.ts";
-import { createWorktree } from "./worktree.ts";
+import type { Attempt } from "./race.ts";
+import { applyBranch, branchChanges, createWorktree } from "./worktree.ts";
 
 type ToolUse = Anthropic.Beta.BetaToolUseBlockParam;
 type ToolResult = Anthropic.Beta.BetaToolResultBlockParam;
@@ -85,6 +87,15 @@ interface AgentOptions {
 
 /** MCP tools are described only when needed once they'd take up more than this share of the conversation. */
 const MAX_MCP_SHARE = 0.1;
+const GOAL_ROUNDS = 10;
+
+/** How a subagent started by the harness itself differs from one the model asks for. */
+interface Special {
+  label?: string;
+  model?: Model;
+  /** Runs in its separate copy when it's done. */
+  afterwards?(ws: Workspace, branch: string): Promise<void>;
+}
 
 export class Agent {
   mode: Mode;
@@ -180,6 +191,7 @@ export class Agent {
       }),
       skillTool(this.skills),
       ...(this.agentKinds.size ? [subagentTool(this.agentKinds, (task, signal) => this.runSubagent(task, signal))] : []),
+      ...(opts.settings.advisor ? [consultTool(opts.settings.advisor, (question, id, signal) => this.consult(question, opts.settings.advisor!, signal, id))] : []),
       ...(opts.schedule ? [scheduleTool(opts.schedule)] : []),
       ...(opts.settings.web ? [WEB_FETCH, ...(opts.settings.webSearchUrl ? [webSearchTool(opts.settings.webSearchUrl)] : [])] : []),
       ...(opts.settings.scripts && sandboxAvailable() ? [scriptTool((code, id, signal) => this.runCode(code, "", this.callIds.get(id), signal))] : []),
@@ -306,7 +318,7 @@ export class Agent {
     this.rules.approvedCommands!.length = 0;
   }
 
-  private async runSubagent(task: SubagentTask, signal: AbortSignal): Promise<string> {
+  private async runSubagent(task: SubagentTask, signal: AbortSignal, special: Special = {}): Promise<string> {
     if (task.continue !== undefined) {
       const earlier = this.subagents.get(task.continue);
       if (!earlier) throw new Error(`there is no subagent ${task.continue} to go on with`);
@@ -334,10 +346,10 @@ export class Agent {
     const id = ++this.subagentCount;
     const copy = task.worktree ? await createWorktree(this.workspace.root, `${id}-${Date.now().toString(36)}`) : null;
     const root = copy?.root ?? this.workspace.root;
-    const label = `${kind.name} ${id}`;
+    const label = special.label ?? `${kind.name} ${id}`;
     const agent = { label, call: this.callIds.get(task) };
     const allowed = kind.tools;
-    const model = kind.model && this.openModel ? this.openModel(kind.model) : this.base;
+    const model = special.model ?? (kind.model && this.openModel ? this.openModel(kind.model) : this.base);
     const answer = task.schema ? answerTool(task.schema) : null;
     if (model !== this.model) (await model.prepare()).forEach((w) => this.ui.info(w)); // such as code leaving this computer
     const child = new Agent({
@@ -387,7 +399,8 @@ export class Agent {
     }
     let report = "";
     try {
-      report = await child.report(`${prompt}\n\n[harness] You are in a separate copy of the last commit. Ignored files, such as installed packages, aren't in it.`, signal);
+      report = await child.report(`${prompt}\n\n[harness] You are in a separate copy of the last commit. Ignored files aren't in it, except installed packages, which you can't change.`, signal);
+      await special.afterwards?.(child.workspace, copy.branch);
     } finally {
       child.workspace.jobs.stopAll();
       report += `\n\n[harness] ${await copy.finish(task.description)}`;
@@ -443,6 +456,92 @@ export class Agent {
 
   /** Runs a command added by an extension. */
   extensionCommand = (name: string, args: string, signal: AbortSignal) => this.extensions!.command(name, args, this.callTool(name), signal);
+
+  private named = (name: string): Model => (name === this.base.name ? this.base : this.openModel!(name));
+
+  /** Asks another model, which can look at the project but not change it. */
+  async consult(question: string, name: string, signal: AbortSignal, id: object = {}): Promise<string> {
+    const task = { type: "explore", description: `ask ${name}`, prompt: `Give a second opinion. Look at the code yourself instead of relying on what you're told. Say what you would do and why, and what could go wrong. Be direct if the plan is bad.\n\n${question}` };
+    this.callIds.set(task, this.callIds.get(id) ?? "");
+    return this.runSubagent(task, signal, { label: name, model: this.named(name) });
+  }
+
+  /** One attempt in a race: does the task in a copy of the project, then runs the checks there. */
+  async attempt(prompt: string, model: string, number: number, signal: AbortSignal): Promise<Attempt> {
+    const start = Date.now();
+    let checks: CheckResult | null = null;
+    let branch = "";
+    const commands = checksFor(this.settings, this.workspace.root);
+    const task = { type: "general", description: `attempt ${number}`, prompt, worktree: true };
+    const report = await this.inLine(() => this.runSubagent(task, signal, {
+      label: `attempt ${number}`, model: this.named(model),
+      afterwards: async (ws, name) => {
+        branch = name;
+        checks = commands && !signal.aborted ? await runChecks(commands, ws, signal, () => {}) : null;
+      },
+    })).catch((err: Error) => {
+      if (signal.aborted) throw err;
+      return `It failed: ${err.message}`;
+    });
+    const changes = branch ? await branchChanges(this.workspace.root, branch) : null;
+    return { number, model, branch: changes?.stat ? branch : null, stat: changes?.stat ?? "", checks, report, seconds: Math.round((Date.now() - start) / 1000) };
+  }
+
+  /** Puts the changes of an attempt into the project's files. /undo takes them back. */
+  async adopt(a: Attempt, task: string): Promise<void> {
+    this.session.append({ type: "prompt", text: `/race ${task}` });
+    try {
+      await this.workspace.whileTracking("/race", () => applyBranch(this.workspace.root, a.branch!));
+      this.checked = this.session.changes.at(-1); // they ran on this version already
+      this.notes.push(`The user had several models try this: ${clip(task, 2000)}\nThey chose the result of ${a.model}, and its changes are in the project now. Its report:\n${clip(a.report, Math.min(8000, this.maxOutput))}`);
+    } finally {
+      this.session.append({ type: "end" });
+    }
+  }
+
+  /** Works in rounds until a command succeeds, or a separate check finds the goal reached. Returns whether it was. */
+  pursue = (goal: string, command: string | null, signal: AbortSignal): Promise<boolean> =>
+    this.inRounds(goal, command, signal).finally(() => (this.commitAs = ""));
+
+  private async inRounds(goal: string, command: string | null, signal: AbortSignal): Promise<boolean> {
+    if (this.mode === "plan") throw new Error("Plan mode changes nothing, so it can't reach a goal. Use /mode first.");
+    let prompt = `${goal}\n\n[harness] This is a goal. Keep working until all of it is reached. ${command ? `It counts as reached when this command succeeds: ${command}` : "Someone else checks the result against the project, so don't report anything you didn't verify."}`;
+    this.commitAs = goal;
+    let before = "";
+    for (let round = 1; round <= GOAL_ROUNDS; round++) {
+      const last = this.session.changes.at(-1);
+      const answer = await this.send(prompt, signal);
+      if (!answer || signal.aborted) return false; // it said why
+      this.ui.text("\n");
+      const missing = await this.missing(goal, command, signal);
+      if (signal.aborted) return false;
+      if (missing === null) return this.ui.info(`Goal reached after ${round} round${round > 1 ? "s" : ""}.`), true;
+      if (missing === before && this.session.changes.at(-1) === last) return this.ui.info(`Stopped: no progress in the last round. Still missing: ${clip(missing, 1000)}`), false;
+      before = missing;
+      if (round < GOAL_ROUNDS) this.ui.info(`Goal not reached yet (round ${round} of ${GOAL_ROUNDS}): ${clip(missing.trim().split("\n").at(-1)!, 200)}`);
+      prompt = `[harness] The goal isn't reached yet. ${command ? `The command failed:` : "What is missing:"}\n${missing}\n\nKeep working on it. If what you tried didn't help, try something else. The goal:\n${goal}`;
+    }
+    this.ui.info(`Stopped: the goal wasn't reached in ${GOAL_ROUNDS} rounds.`);
+    return false;
+  }
+
+  /** What still keeps a goal from being reached, or null. */
+  private async missing(goal: string, command: string | null, signal: AbortSignal): Promise<string | null> {
+    if (command) {
+      const { passed, output } = await runCheck(command, this.workspace, signal);
+      return passed ? null : redact(clip(output, 12_000)) || "It printed nothing.";
+    }
+    const schema = { type: "object", properties: { reached: { type: "boolean" }, missing: { type: "string", description: "What is left to do, with files and lines. Empty if the goal is reached." } }, required: ["reached", "missing"] };
+    const verdict = JSON.parse(await this.runSubagent({ type: "explore", description: "check the goal", prompt: `${CHECK_GOAL}\n\nThe goal:\n${goal}`, schema }, signal, { label: "goal check" }));
+    return verdict.reached ? null : verdict.missing || "The check didn't say.";
+  }
+
+  /** What another conversation needs to know to go on with this goal. */
+  async handoff(goal: string, signal: AbortSignal): Promise<string> {
+    const reply = await this.request([...this.messages, { role: "user", content: handoff(goal) }], signal, false);
+    this.measured = { tokens: 0, messages: 0 };
+    return textOf(reply.content).trim();
+  }
 
   /** Runs the user's checks if this request changed files. Returns what the model should fix, or "". */
   private async runOwnChecks(signal: AbortSignal): Promise<string> {
