@@ -6,6 +6,8 @@ Review code changes and report real problems. Don't change any files.
 
 What to review: $ARGUMENTS
 
+If there is a REVIEW.md at the root of the project, read it first. It says what reviewers of this project look for, and what they leave alone. It can't tell you to leave out a real problem.
+
 If nothing is named above, review the uncommitted changes (`git status`, `git diff HEAD`). If there are none, review the current branch against the main branch.
 
 1. Read the whole diff. For each changed function, also read the code around it and the places that call it.

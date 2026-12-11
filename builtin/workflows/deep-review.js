@@ -23,7 +23,7 @@ const sides = {
 };
 log("Reviewing...");
 const reviews = await parallel(Object.entries(sides), ([side, look]) =>
-  agent(`Review ${what}. Look only for: ${look}. Read the code around each change. For each problem say when it goes wrong. No style remarks.`, { description: `review: ${side}`, schema: FINDINGS }));
+  agent(`Review ${what}. Look only for: ${look}. If there is a REVIEW.md at the root of the project, follow what it says reviewers look for. Read the code around each change. For each problem say when it goes wrong. No style remarks.`, { description: `review: ${side}`, schema: FINDINGS }));
 const findings = reviews.flatMap((r) => r.findings).slice(0, 15);
 if (!findings.length) return "No problems found.";
 
