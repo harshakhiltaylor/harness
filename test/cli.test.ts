@@ -109,3 +109,20 @@ test("shortcut: Shift+Tab goes round the modes", async () => {
   assert.deepEqual(seen, ["acceptEdits", "plan", "auto", "default"]);
   assert.equal(read("a.txt"), "one\ntwo\n");
 });
+
+test("conversations and MCP servers can be listed from the command line", async () => {
+  assert.match((await cli(["sessions"])).out, /no conversations/);
+  await cli(["-p", "count\nthe lines"], [{ text: "Two." }]);
+  assert.match((await cli(["sessions"])).out, /count the lines\n$/);
+  const [one] = JSON.parse((await cli(["sessions", "--json"])).out);
+  assert.equal(one.title, "count\nthe lines");
+  assert.ok(one.file.endsWith(`${one.id}.jsonl`) && fs.existsSync(one.file));
+
+  fs.writeFileSync(path.join(state, "settings.json"), JSON.stringify({ mcpServers: { far: { url: "https://example.com/mcp" }, near: { command: "x" } } }));
+  assert.equal((await cli(["mcp"])).out, "far  https://example.com/mcp\nnear  program x\n");
+  assert.match((await cli(["mcp", "login", "near"])).err, /nothing to sign in to/);
+  assert.match((await cli(["mcp", "login", "other"])).err, /no MCP server "other"/);
+  assert.match((await cli(["mcp", "logout", "far"])).out, /weren't signed in/);
+  assert.equal((await cli(["mcp", "login"])).code, 1);
+  assert.match((await cli(["--json", "-p", "x"])).err, /harness sessions/);
+});

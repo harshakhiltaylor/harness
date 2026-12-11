@@ -9,6 +9,7 @@ import { openApp } from "./app/open.ts";
 import { readGoal } from "./commands/work.ts";
 import { loadSettings, projectSlug, RULE, STATE_DIR } from "./config/settings.ts";
 import { loadTasks, report, runAll } from "./evals/run.ts";
+import { savedSignIn, signIn, signOut } from "./extensions/mcp-sign-in.ts";
 import { applyPlugins, contents, install, installedPlugins, uninstall } from "./extensions/plugins.ts";
 import type { Model } from "./models/model.ts";
 import { openModel } from "./models/open.ts";
@@ -25,6 +26,8 @@ import { Theme } from "./ui/theme.ts";
 const USAGE = `Usage: harness [options]
        harness eval [folder] [--model <name>]... [--repeat <n>] [--output json]
        harness plugin list | install <folder or git address> | remove <name>
+       harness mcp list | login <name> | logout <name>
+       harness sessions [--json]
 
   -p, --print <prompt>   Run one request and exit. Anything that needs approval is refused.
                          Text piped in is added to the request.
@@ -62,12 +65,16 @@ async function main() {
       fullscreen: { type: "boolean" },
       plain: { type: "boolean" },
       rpc: { type: "boolean" },
+      json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) return console.log(USAGE);
   if (positionals[0] === "eval") return evals(positionals.slice(1), process.argv.slice(2));
   if (positionals[0] === "plugin") return plugins(positionals.slice(1));
+  if (positionals[0] === "mcp") return servers(positionals.slice(1));
+  if (positionals[0] === "sessions" && positionals.length === 1) return sessions(values.json ?? false);
+  if (values.json) throw new Error("--json goes with: harness sessions");
   if (positionals.length) throw new Error(`Unexpected "${positionals[0]}".\n\n${USAGE}`);
   if (!["text", "json", "stream-json"].includes(values.output)) throw new Error("--output takes text, json or stream-json.");
 
@@ -201,6 +208,29 @@ function readPiped(): Promise<string> {
     });
     process.stdin.on("error", reject);
   });
+}
+
+/** Earlier conversations in this folder. */
+function sessions(json: boolean) {
+  const list = Session.list(openWorkspace(process.cwd()));
+  if (json) return console.log(JSON.stringify(list.map(({ id, title, when, file }) => ({ id, title, updated: when.toISOString(), file })), null, 2));
+  console.log(list.map((s) => printable(`${s.when.toLocaleString()}  ${s.title.replace(/\s+/g, " ").slice(0, 100)}`)).join("\n") || "There are no conversations in this folder.");
+}
+
+async function servers([action = "list", name, ...more]: string[]) {
+  const settings = loadSettings(openWorkspace(process.cwd()));
+  applyPlugins(settings);
+  if (action === "list" && !name) {
+    const about = Object.entries(settings.mcpServers).map(([n, s]) => `${n}  ${"url" in s ? `${s.url}${savedSignIn(n, s.url) ? "  signed in" : ""}` : `program ${s.command}`}`);
+    return console.log(printable(about.join("\n") || "No MCP servers in your settings."));
+  }
+  if (!["login", "logout"].includes(action) || !name || more.length) throw new Error(USAGE);
+  const server = Object.hasOwn(settings.mcpServers, name) ? settings.mcpServers[name] : undefined;
+  if (action === "logout") return console.log(signOut(name) ? `Signed out of ${name}. To end the access itself, use the site of the server.` : `You weren't signed in to ${name}.`);
+  if (!server) throw new Error(`There is no MCP server "${name}" in your settings.`);
+  if (!("url" in server)) throw new Error(`${name} is a program on this computer, so there is nothing to sign in to.`);
+  await signIn(name, server.url, { say: (text) => console.log(printable(text)) });
+  console.log(`Signed in to ${name}.`);
 }
 
 async function plugins([action, target]: string[]) {
