@@ -11,9 +11,9 @@ TypeScript, run directly by Node without a build step. Three packages are used: 
 ```
 src/
 ├── cli.ts           command-line options; puts the parts together
-├── app/             an interactive session, comments from an editor, and /doctor
-├── commands/        slash commands: conversation, ways of working, settings, status
-├── agent/           the loop, conversations, subagents' copies, checks, commits, races, memory, scheduling
+├── app/             an interactive session, conversations in editors, comments from an editor, and /doctor
+├── commands/        slash commands: conversation, looking back, ways of working, settings, status
+├── agent/           the loop, conversations, subagents' copies, checks, commits, races, memory, scheduling, traces
 ├── models/          Claude, local models, and correcting their tool calls
 ├── tools/
 │   ├── files/       Read, Edit, Write, NotebookEdit, PDFs, undo, finding what commands changed
@@ -22,15 +22,16 @@ src/
 │   ├── code/        language servers
 │   ├── web/         WebFetch, WebSearch
 │   ├── user/        AskUser, Plan, Todo
-│   └── agent/       Agent, Consult, Script, Skill, Remember, Schedule, Answer, MCP tools on demand
+│   └── agent/       Agent, Consult, Recall, Script, Skill, Remember, Schedule, Answer, MCP tools on demand
 ├── safety/          permission rules, reading shell commands, the sandbox, paths, secrets
 ├── scripts/         the sandboxed process that scripts, workflows and extensions run in
-├── extensions/      skills, agent types, styles, hooks, MCP servers, plugins, workflows, your own extensions
+├── extensions/      skills, agent types, styles, hooks, MCP servers and signing in to them, plugins, workflows, your own extensions
 ├── evals/           `harness eval`
 ├── config/          settings
 └── ui/
     ├── plain.ts     the simple interface
     ├── rpc.ts       the interface for other programs
+    ├── acp.ts       the interface for editors
     └── terminal/    the full interface
 builtin/             skills, commands, styles, roles and workflows that come with the harness
 examples/            an extension, tasks for `harness eval`, and a client for `--rpc`
@@ -66,11 +67,14 @@ test/                tests, and simulated model servers
 - **A summary replaces only the older part.** The latest steps stay word for word, along with the request and the list of changed files, because those are what summaries get wrong.
 - **Models are behind one interface** (`src/models/model.ts`). The loop doesn't know which one it talks to.
 - **So are the interfaces** (`src/ui/frontend.ts`). Tests use a scripted one.
+- **What came from outside is remembered, not judged.** No filter reliably spots instructions hidden in a page. So the harness only records that there is text from outside, and asks a person before anything that could carry information out.
 - **Rules look at text, the sandbox at behaviour.** Rules are for convenience and intent. The sandbox holds when a command isn't what it looks like.
 
 ## What it owes to others
 
 The design follows Claude Code's public documentation. Letting the model write code that calls tools, extensions in TypeScript, choosing models by phase, keeping recent messages when summarizing, a tree of requests, and control over stdin and stdout are ideas from [Pi](https://github.com/earendil-works/pi) (MIT licence). The map of the code and requests from comments come from [Aider](https://aider.chat/docs/repomap.html), competing attempts and debugging from evidence from [Cursor](https://cursor.com/docs/configuration/worktrees), roles and search by meaning from [Roo Code](https://docs.roocode.com/features/custom-modes), handing over to a new conversation and the second opinion from Amp, and profiles from Codex. No code was copied.
+
+Later additions follow what others have shown to work: editors through the [Agent Client Protocol](https://agentclientprotocol.com), side questions from [Claude Code](https://code.claude.com/docs/en/changelog) and [Codex](https://developers.openai.com/codex/changelog), lessons that a person approves from [Gemini CLI](https://geminicli.com/docs/changelogs/), taking back a message from [OpenCode](https://opencode.ai/changelog), and sending a model back that didn't test its work, which [LangChain](https://www.langchain.com/blog/improving-deep-agents-with-harness-engineering) measured. A [comparison of eleven harnesses](https://arxiv.org/html/2609.00006v1) pointed to several of them. The guard against text from outside goes back to the [lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/).
 
 The main difference: Pi's extensions run with your full access, and Pi leaves isolation and approvals to you. Here that code is sandboxed and every effect is checked. The price is that extensions can do less. They say what to show, for example, and the harness draws it.
 

@@ -36,7 +36,10 @@ Type `/doctor` in a session to check that everything works, and `/help` for the 
 - **Lets models compete.** `/race` runs several attempts in separate copies, tests each, and you choose.
 - **Finds its way around.** It has a ranked map of the code, and a search by description that runs on your computer.
 - **Stays within a role.** `/role tests` can change tests but not the code they test, and the harness enforces it.
-- **Takes requests from your editor,** asks another model for a second opinion, and can commit each request separately.
+- **Works in your editor:** Zed, JetBrains IDEs, Neovim and others, through the [Agent Client Protocol](docs/editors.md).
+- **Breaks up prompt injection.** Once a web page or outside tool had a say, nothing that could carry your code out goes without your approval.
+- **Looks back:** search earlier conversations, ask something on the side, and keep the lessons you choose.
+- **Takes requests from comments in your code,** asks another model for a second opinion, and can commit each request separately.
 - **Keeps every attempt.** `/tree` switches between branches of a conversation, files included.
 - **Survives a crash.** An interrupted request can be picked up where it stopped.
 - **Works with local models:** Ollama, LM Studio, llama.cpp, Jan, vLLM, or any server with an OpenAI-style API.
@@ -50,7 +53,7 @@ Type `/doctor` in a session to check that everything works, and `/help` for the 
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md). [All pages](docs/README.md):
-[interface](docs/interface.md), [ways of working](docs/ways-of-working.md), [commands](docs/commands.md), [tools](docs/tools.md), [permissions and safety](docs/permissions.md),
+[interface](docs/interface.md), [ways of working](docs/ways-of-working.md), [in your editor](docs/editors.md), [commands](docs/commands.md), [tools](docs/tools.md), [permissions and safety](docs/permissions.md),
 [settings](docs/settings.md), [local models](docs/local-models.md), [extending](docs/extending.md),
 [scripts and workflows](docs/orchestration.md), [comparing models](docs/evals.md), [scripting](docs/scripting.md),
 [architecture](docs/architecture.md), [known limits](docs/limits.md).

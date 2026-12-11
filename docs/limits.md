@@ -9,7 +9,8 @@
 - **Scripts, workflows and extensions** can't read your files, but they can tell whether a file exists, and can read system files and installed programs.
 - **A workflow from a project can ask for anything the model could.** The question says which workflow is asking. Read it before you approve.
 - **MCP servers and hooks run outside the sandbox** with your full access.
-- **A web page can try to mislead the model.** The other checks still apply. A page address can also carry information out, so look at it before you approve a site.
+- **A web page can try to mislead the model.** The [guard](permissions.md#text-from-outside) asks before anything that could carry information out, and then it depends on you. Look at the address or the input before you approve it. Web searches, sites you allow by a rule and trusted MCP servers aren't covered. Nor is the output of commands you run yourself with `!`. A page can also offer many addresses and learn something from which ones are opened.
+- **Descriptions of MCP tools and skills** come from the server and are shown to the model before any of them is used. They don't count as text from outside, so only add servers you trust.
 - **`auto` mode relies on a model's judgement,** which can be wrong.
 - **`/undo`, `/rewind` and `/tree` cover files that commands changed, within limits.** Left out are files that git ignores, links, files above 1 MB, background jobs, and commands that change more than 200 files or 20 MB. Projects with more than 10,000 files or 64 MB aren't covered at all. When a changed file can't be brought back, the model is told in the command's result. Commit first if it matters.
 - **`/watch` can't tell who wrote a comment.** It ignores changes to more than three files at once, but another program that writes one file can give the model an instruction. Approvals still apply.
@@ -35,11 +36,13 @@
 - `CodeMap` and `CodeSearch` work in projects with up to 20,000 files, and find definitions by how lines look. Unusual code can be missed.
 - `/redo` doesn't survive a restart.
 - A goal without a command is checked by a model, which can be wrong. Name a command where you can.
-- MCP servers that need a browser sign-in aren't supported. Use a token in `headers`.
+- Signing in to an MCP server needs one that lets new programs register themselves. For others, use a token in `headers`.
+- `/btw` answers from the conversation only. It can't look anything up.
+- In an editor, unsaved text isn't seen and pictures can't be attached.
 - Scheduled prompts stop when you quit.
 - In full screen, hold Option (Fn in some terminals) to select text with the mouse.
 - Making the window narrower can leave a stray line above the input box in some terminals.
 
 ## Not included
 
-Editor integration, voice input, remote sessions, sharing, and sign-in with a Claude subscription. These need Anthropic's own services or a separate program.
+Voice input, remote sessions, sharing, and sign-in with a Claude subscription. These need a company's own services. A sandbox for Linux and Windows is missing as well, because it couldn't be tested here.
