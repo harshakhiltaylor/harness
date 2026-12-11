@@ -16,6 +16,7 @@ import type { Mode, Settings } from "../config/settings.ts";
 import type { McpConnection } from "../extensions/mcp.ts";
 import type { Extensions } from "../extensions/custom.ts";
 import { loadWorkflows, type Workflow } from "../extensions/workflows.ts";
+import { OwnSkills } from "../extensions/own-skills.ts";
 import { type AgentKind, loadAgentKinds, loadSkills, loadStyles, type Role, type Skill, type Style } from "../extensions/skills.ts";
 import { type Model, ModelError } from "../models/model.ts";
 import { openModel } from "../models/open.ts";
@@ -107,9 +108,18 @@ export class App implements Host {
     this.front = parts.makeFrontend(this);
     Object.assign(later, this.front.ui);
     parts.extensions?.onMessage((text) => this.ui.info(text), () => this.front.refresh(true));
+    this.tidySkills();
   }
 
   private ui: Frontend["ui"];
+
+  /** Puts away the skills the agent made that nobody used for a while. */
+  private tidySkills() {
+    const days = this.parts.settings.skillArchiveDays;
+    const gone = new OwnSkills(this.parts.stateDir).tidy(days);
+    gone.forEach((name) => this.parts.skills.delete(name));
+    if (gone.length) this.ui.info(`Put away skills the agent made that weren't used for ${days} days: ${gone.join(", ")}. /skills restore <name> brings one back.`);
+  }
 
   start(session: Session, mode: Mode): Agent {
     const { settings, root, stateDir, skills, agentKinds, mcp, lsp, model } = this.parts;

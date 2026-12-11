@@ -28,6 +28,14 @@ You can also start it with `/release-notes 2.1`. What you type after the name re
 
 To have one that only runs when you type it, add `disable-model-invocation: true`, or put it in `commands/<name>.md` instead.
 
+### Skills the agent writes
+
+After a task with several steps that will come up again, after it got past errors, or after you corrected how it works, the model can offer to keep what it learned as a skill with `WriteSkill`. You see the whole skill, or the change, and approve each one. Skills are meant to hold lessons: the steps that work, and each trap with the reason for it.
+
+They're saved in `~/.harness/skills` with `made-by: harness` in their header. The model can change or archive only those, never yours, and a skill whose name is taken isn't written. One that reads like planted instructions isn't kept, as with [notes](#memory).
+
+When a skill the agent made isn't used for 30 days (`skillArchiveDays`), it's moved to `~/.harness/skills/.archive` when a session starts. Nothing is deleted. `/skills` lists what was put away, and `/skills restore <name>` brings one back. To keep a skill for good and stop the model from changing it, delete the `made-by` line: then it's yours.
+
 ## Agent types
 
 A kind of [subagent](tools.md#subagents), in `~/.harness/agents/<name>.md`:

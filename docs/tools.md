@@ -19,6 +19,7 @@ What the model can use. `/tools` lists what it has right now.
 | `Consult` | Asks [another model](ways-of-working.md#a-second-opinion). Only with `advisor`. | No; it can only read |
 | `Script` | Runs [code that calls other tools](orchestration.md#scripts) | No; each call it makes is checked |
 | `Skill` | Loads a [skill](extending.md#skills-and-commands) | No |
+| `WriteSkill` | Keeps a way of working as a [skill](extending.md#skills-the-agent-writes), or improves one the agent made | Every time |
 | `Recall` | Searches [earlier conversations](ways-of-working.md#looking-back) about this project | No |
 | `Todo` | Shows you its plan for longer work | No |
 | `AskUser` | Asks you to choose between options | It is a question |

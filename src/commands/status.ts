@@ -4,10 +4,27 @@ import path from "node:path";
 import { describeTask, parseInterval } from "../agent/schedule.ts";
 import type { App } from "../app/app.ts";
 import type { Mode } from "../config/settings.ts";
+import { OwnSkills } from "../extensions/own-skills.ts";
 import { installedPlugins } from "../extensions/plugins.ts";
 import { sandboxAvailable } from "../safety/sandbox.ts";
 import { diagnose } from "../app/doctor.ts";
 import type { Command } from "./command.ts";
+
+function skillsCommand(app: App, args: string) {
+  const own = new OwnSkills(app.parts.stateDir);
+  const restore = /^restore\s+(\S+)$/.exec(args);
+  if (restore) {
+    const skill = own.restore(restore[1]!);
+    app.parts.skills.set(skill.name, skill);
+    return app.print(`Brought back /${skill.name}. Later conversations see it again.`);
+  }
+  if (args) throw new Error("Use /skills, or /skills restore <name>.");
+  const put = own.archived();
+  app.list([
+    ...[...app.parts.skills.values()].map((s) => `/${s.name}  ${s.madeByAgent ? "(made by the agent) " : ""}${s.description.slice(0, 100)}`),
+    ...(put.length ? [`Put away: ${put.join(", ")}. /skills restore <name> brings one back.`] : []),
+  ], `No skills. Add one at ${app.parts.stateDir}/skills/<name>/SKILL.md`);
+}
 
 export const statusCommands = (app: App): Record<string, Command> => ({
   help: { about: "show this list", run: () => help(app) },
@@ -17,7 +34,7 @@ export const statusCommands = (app: App): Record<string, Command> => ({
   tasks: { about: "same as /jobs", run: () => app.commandTable.jobs!.run("") },
   doctor: { about: "check that everything the harness needs works", run: () => app.run(async (signal) => app.print((await diagnose(app, signal)).join("\n"))) },
   tools: { about: "list the model's tools", run: () => app.list(app.agent.toolNames(), "None.") },
-  skills: { about: "list skills", run: () => app.list([...app.parts.skills.values()].map((s) => `/${s.name}  ${s.description.slice(0, 100)}`), `No skills. Add one at ${app.parts.stateDir}/skills/<name>/SKILL.md`) },
+  skills: { args: "[restore <name>]", about: "list skills, or bring back one the agent made that was put away", run: (a) => skillsCommand(app, a) },
   workflows: {
     about: "list workflows, which start with their name",
     run: () => app.list(app.agent.workflowNames().map((w) => `/${w.name}  ${w.about}`), `No workflows. Add one at ${app.parts.stateDir}/workflows/<name>.js`),

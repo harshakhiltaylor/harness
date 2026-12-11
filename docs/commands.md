@@ -72,6 +72,7 @@ The mode, model, effort, style, role, theme and vim keys last until you quit. `/
 | `/tools` | Lists the model's tools |
 | `/workflows` | Lists [workflows](orchestration.md#workflows), which start with their name |
 | `/skills`, `/agents`, `/mcp`, `/hooks`, `/plugins` | List what is set up |
+| `/skills restore <name>` | Brings back a [skill the agent made](extending.md#skills-the-agent-writes) that was put away |
 | `/log` | Shows where the conversation and the audit log are saved |
 | `/exit` | Quits |
 

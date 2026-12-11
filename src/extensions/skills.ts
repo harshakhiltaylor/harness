@@ -18,6 +18,8 @@ export interface Skill {
   manualOnly: boolean;
   /** Comes from an MCP server, so it's someone else's text. */
   outside?: boolean;
+  /** The agent wrote it, so it may change it, and it's put away when nobody uses it. */
+  madeByAgent?: boolean;
 }
 
 /** A kind of subagent. */
@@ -106,6 +108,7 @@ export function loadSkills(root: string, stateDir = STATE_DIR): Map<string, Skil
     if (!d || skills.has(d.name)) return;
     skills.set(d.name, {
       name: d.name, description: describe(d), folder: path.dirname(d.file), body: clip(redact(d.body.trim()), 40_000), manualOnly,
+      ...(d.source.dir === stateDir && d.fields["made-by"] === "harness" ? { madeByAgent: true } : {}),
     });
   };
   for (const source of sources(root, stateDir)) {

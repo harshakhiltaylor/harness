@@ -12,6 +12,7 @@ import { sandboxAvailable } from "../safety/sandbox.ts";
 import { answerTool } from "../tools/agent/answer.ts";
 import { scriptTool, withoutLineNumbers } from "../tools/agent/script.ts";
 import { foldersAbove, instructionsIn } from "./instructions.ts";
+import { OwnSkills } from "../extensions/own-skills.ts";
 import { type AgentKind, type Role, type Skill, skillText, type Style } from "../extensions/skills.ts";
 import { imageBlock } from "../models/images.ts";
 import {
@@ -30,6 +31,7 @@ import { rememberTool } from "../tools/agent/remember.ts";
 import { scheduleTool } from "../tools/agent/schedule.ts";
 import { skillTool } from "../tools/agent/skill.ts";
 import { type SubagentTask, subagentTool } from "../tools/agent/subagent.ts";
+import { writeSkillTool } from "../tools/agent/write-skill.ts";
 import { type LanguageServers, lspTool } from "../tools/code/lsp.ts";
 import { Workspace } from "../tools/files/workspace.ts";
 import { TOOLS } from "../tools/index.ts";
@@ -154,6 +156,7 @@ export class Agent {
   private lsp: LanguageServers | undefined;
   private openModel: ((name: string) => Model) | undefined;
   private memory: Memory;
+  private ownSkills: OwnSkills;
   private map: CodeMap;
   private search: CodeSearch;
   private ownTools: Tool[];
@@ -196,6 +199,7 @@ export class Agent {
     this.lsp = opts.lsp;
     this.openModel = opts.openModel;
     this.memory = new Memory(opts.root, this.stateDir, opts.settings.memoryLimit);
+    this.ownSkills = new OwnSkills(this.stateDir);
     this.map = new CodeMap(opts.root);
     this.search = new CodeSearch(opts.root, this.stateDir, opts.settings.embedModel, openEmbedder(opts.settings));
     const choose: Choose = (q, signal) => this.inTurn(() => this.ui.choose(q, signal));
@@ -208,7 +212,8 @@ export class Agent {
         on: opts.settings.autoMemory, allowed: () => opts.settings.autoMemory && !this.heardOutsiders,
         saved: (note) => this.ui.info(`Remembered: ${note}`),
       }),
-      skillTool(this.skills),
+      skillTool(this.skills, this.usedSkill),
+      writeSkillTool(this.ownSkills, this.skills),
       recallTool(opts.root, this.stateDir, () => this.session.file, () => this.hearOutsiders()),
       ...(this.agentKinds.size ? [subagentTool(this.agentKinds, (task, signal) => this.runSubagent(task, signal))] : []),
       ...(opts.settings.advisor ? [consultTool(opts.settings.advisor, (question, id, signal) => this.consult(question, opts.settings.advisor!, signal, id))] : []),
@@ -386,7 +391,7 @@ export class Agent {
       session: this.session.forSubagent([systemPrompt(root), SUBAGENT, kind.trusted ? kind.prompt : ""].filter(Boolean).join("\n\n")),
       // No Agent tool, so subagents can't start more of themselves.
       tools: [...this.tools.filter((t) =>
-        !t.mainOnly && !["Agent", "Todo", "Skill", "AskUser", "Plan", "Remember", "Schedule", "Answer"].includes(t.name) &&
+        !t.mainOnly && !["Agent", "Todo", "Skill", "WriteSkill", "AskUser", "Plan", "Remember", "Schedule", "Answer"].includes(t.name) &&
         !(copy && ["Lsp", "CodeMap", "CodeSearch"].includes(t.name)) && // these know only the original files
         (!allowed || allowed.some((pattern) => matchCommand(pattern, t.name))),
       ), ...(copy ? [mapTool(new CodeMap(root), this.mayRead), codeSearchTool(new CodeSearch(root, this.stateDir), this.mayRead, () => {})] : []), ...(answer ? [answer.tool] : [])],
@@ -687,8 +692,14 @@ export class Agent {
   skillPrompt(name: string, args: string): string | null {
     const skill = this.skills.get(name);
     if (skill?.outside) this.hearOutsiders(skill.body);
+    if (skill) this.usedSkill(skill);
     return skill ? `${skillText(skill, args)}\n\nFollow the skill above.` : null;
   }
+
+  /** Skills the agent made are put away when nobody uses them. */
+  private usedSkill = (skill: Skill) => {
+    if (skill.madeByAgent) this.ownSkills.used(skill.name);
+  };
 
   setMode(mode: Mode) {
     this.mode = mode;

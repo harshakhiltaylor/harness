@@ -97,6 +97,8 @@ const Settings = z.strictObject({
   autoMemory: z.boolean().default(false),
   // The most characters of notes that every conversation gets. Notes under a topic don't count.
   memoryLimit: z.number().int().min(500).max(50_000).default(4000),
+  // Skills the agent wrote are put away after this many days without use. 0 keeps them.
+  skillArchiveDays: z.number().int().min(0).default(30),
   // The model to plan with in plan mode. The usual one then carries the plan out.
   planModel: ModelName.optional(),
   // The model to offer the work to when the usual one gets stuck.

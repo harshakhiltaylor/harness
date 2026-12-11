@@ -50,6 +50,7 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `scripts` | `true` | Lets the model write [scripts](orchestration.md#scripts) that call its tools |
 | `autoMemory` | `false` | Lets the model keep [notes](extending.md#memory) without asking |
 | `memoryLimit` | `4000` | The most characters of [notes](extending.md#memory) that every conversation gets |
+| `skillArchiveDays` | `30` | Puts away [skills the agent made](extending.md#skills-the-agent-writes) after this many days without use. `0` keeps them |
 | `web` | `false` | Lets the model [use the web](tools.md#the-web) |
 | `outsideGuard` | `true` | Asks before anything that could carry information out, once there is [text from outside](permissions.md#text-from-outside) in the conversation |
 | `webSearchUrl` | | Where local models search. `%s` stands for the query. |
