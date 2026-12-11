@@ -7,7 +7,7 @@ import type { Block, Message } from "../models/model.ts";
 import type { Change, Journal } from "../tools/files/workspace.ts";
 
 type Entry =
-  | { type: "start"; system: string }
+  | { type: "start"; system: string; tracked?: boolean } // tracked: "outsiders" is recorded when it happens
   | { type: "prompt"; text: string } // what the user typed
   | { type: "add"; messages: Message[] }
   | { type: "replace"; messages: Message[] } // after compaction or a rollback
@@ -16,6 +16,7 @@ type Entry =
   | { type: "rewind"; turn: number }
   | { type: "go"; turn: number; files: boolean } // to the end of another request, usually on another branch
   | { type: "name"; name: string }
+  | { type: "outsiders" } // something from the web or an outside tool is in the conversation now
   | { type: "doing"; content: Block[] } // the model's reply, saved before its tools run
   | { type: "did"; id: string; ok: boolean; output: string } // one of those is done, while others still run
   | { type: "end" }; // work on the request stopped in the normal way
@@ -44,6 +45,8 @@ export class Session implements Journal {
   changes: Change[] = [];
   readonly originals = new Map<string, Buffer | null>();
   name = "";
+  /** Something from the web or an outside tool is in this conversation. */
+  outsiders = false;
   /** The harness stopped in the middle of the last request. */
   cutOff = false;
 
@@ -151,11 +154,12 @@ export class Session implements Journal {
 
   append(entry: Entry) {
     this.apply(entry);
-    if (this.role === "subagent" || (entry.type === "end" && !this.saved)) return;
+    if (this.role === "subagent" || ((entry.type === "end" || entry.type === "outsiders") && !this.saved)) return;
     if (!this.saved) {
       this.saved = true; // the file appears with the first request, so opening and quitting leaves nothing behind
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      this.write({ type: "start", system: this.system });
+      this.write({ type: "start", system: this.system, tracked: true });
+      if (this.outsiders && entry.type !== "outsiders") this.write({ type: "outsiders" });
     }
     this.write(entry);
   }
@@ -182,7 +186,10 @@ export class Session implements Journal {
   private apply(e: Entry) {
     if (["prompt", "rewind", "go"].includes(e.type) && this.here) this.here.after = this.messages;
     if (["prompt", "rewind", "go", "add", "replace"].includes(e.type)) this.doing = null;
-    if (e.type === "start") this.system = e.system;
+    if (e.type === "start") {
+      this.system = e.system;
+      this.outsiders = !e.tracked; // nobody kept track in older ones
+    } else if (e.type === "outsiders") this.outsiders = true;
     else if (e.type === "name") this.name = e.name;
     else if (e.type === "end") this.cutOff = false;
     else if (e.type === "doing") this.doing = { content: e.content, done: new Map() };
