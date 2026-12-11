@@ -23,10 +23,12 @@ interface Passage {
 }
 export type Embed = (texts: string[], asQuery: boolean, signal: AbortSignal) => Promise<number[][]>;
 
-/** "parseUserInputs" becomes parse, user, input. */
+/** "parseUserInputs" becomes parse, user, input and parseuserinput, so that "sqlite" finds SQLite as well. */
 export function words(text: string): string[] {
-  return text.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && w.length < 40).map((w) => (w.length > 3 ? w.replace(/(?<!s)s$/, "") : w));
+  return text.split(/[^\p{L}\p{N}]+/u).flatMap((name) => {
+    const parts = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(" ");
+    return parts.length > 1 ? [...parts, name] : parts;
+  }).map((w) => w.toLowerCase()).filter((w) => w.length > 1 && w.length < 40).map((w) => (w.length > 3 ? w.replace(/(?<!s)s$/, "") : w));
 }
 
 function passages(file: string, text: string): Passage[] {

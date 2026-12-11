@@ -65,7 +65,7 @@ test("the model gets the map and the search, without files it may not read", { s
 });
 
 test("names are taken apart for the search", () => {
-  assert.deepEqual(words("parseUserInputs HTTPServer snake_case kebab-case class a"), ["parse", "user", "input", "http", "server", "snake", "case", "kebab", "case", "class"]);
+  assert.deepEqual(words("parseUserInputs HTTPServer snake_case kebab-case class a"), ["parse", "user", "input", "parseuserinput", "http", "server", "httpserver", "snake", "case", "kebab", "case", "class"]);
 });
 
 /** Answers like a model would, for texts about cars or about money. */
