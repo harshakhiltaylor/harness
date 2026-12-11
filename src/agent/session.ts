@@ -200,7 +200,7 @@ export class Session implements Journal {
       const change: Change = { turn: e.turn, file: e.file, before, after: e.after, content, by: e.by, mode: e.mode };
       if (!this.originals.has(e.file)) this.originals.set(e.file, before);
       this.changes.push(change);
-      this.here?.edits.push(change);
+      (this.points.find((p) => p.turn === e.turn) ?? this.here)?.edits.push(change); // redone changes belong to an earlier one
     } else if (e.type === "forget") {
       this.changes = this.changes.filter((c) => c.turn < e.turn);
       if (!e.keep) for (const p of this.points) if (p.turn >= e.turn) p.edits = [];

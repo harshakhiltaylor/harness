@@ -39,6 +39,8 @@ export class Workspace {
   private journal: Journal;
   private seen = new Map<string, string>();
   private tracker: Tracker | null;
+  /** What /undo took back, latest last. Gone once something new is changed. */
+  private undone: Change[][] = [];
 
   /** @param track whether to find out what commands change */
   constructor(root: string, journal: Journal, parent?: Workspace, track = true) {
@@ -154,8 +156,10 @@ export class Workspace {
   undo(turn = this.journal.changes.at(-1)?.turn, keep = false, commands = true): string[] {
     if (turn === undefined) return [];
     const report: string[] = [];
+    const reverted: Change[] = [];
     const blocked = new Set<string>();
-    for (const { file, before, after, mode } of this.journal.changes.filter((c) => c.turn >= turn && (commands || c.by === undefined)).reverse()) {
+    for (const change of this.journal.changes.filter((c) => c.turn >= turn && (commands || c.by === undefined)).reverse()) {
+      const { file, before, after, mode } = change;
       const name = path.relative(this.root, file);
       const now = versionOf(file);
       if (blocked.has(file) || now !== after || realPath(this.root, file) !== file) {
@@ -165,12 +169,41 @@ export class Workspace {
       }
       if (before) put(file, before, mode);
       else fs.rmSync(file);
+      reverted.unshift(change);
       this.seen.delete(file);
       const line = before ? `restored ${name}` : `removed ${name}`;
       if (!report.includes(line)) report.push(line);
     }
     this.journal.forget(turn, keep);
+    if (reverted.length && !keep) this.undone.push(reverted);
+    this.latest = this.journal.changes.at(-1);
     return report;
+  }
+
+  /** The last change when something was undone. If there's a newer one, redoing would mix old and new. */
+  private latest: Change | undefined;
+
+  /** Does again what the last undo took back. */
+  redo(): string[] {
+    if (this.journal.changes.at(-1) !== this.latest) this.undone = [];
+    const changes = this.undone.pop() ?? [];
+    const report = new Set<string>();
+    const blocked = new Set<string>();
+    for (const c of changes) {
+      const name = path.relative(this.root, c.file);
+      if (blocked.has(c.file) || versionOf(c.file) !== (c.before && hash(c.before)) || c.content === undefined || realPath(this.root, c.file) !== c.file) {
+        blocked.add(c.file);
+        report.add(`kept ${name}: it changed after /undo`);
+        continue;
+      }
+      if (c.content) put(c.file, c.content, c.mode);
+      else fs.rmSync(c.file);
+      this.journal.record(c); // under its own request, so that /undo takes back the same again
+      this.seen.delete(c.file);
+      report.add(c.content ? `changed ${name}` : `removed ${name}`);
+    }
+    this.latest = this.journal.changes.at(-1);
+    return [...report];
   }
 
   /** Makes the files as they were after these edits, which can be on another branch. Leaves files alone that someone else changed. */
