@@ -3,6 +3,8 @@ import http from "node:http";
 
 export interface LocalReply {
   text?: string;
+  /** Milliseconds to wait before answering. */
+  delay?: number;
   thinking?: string;
   calls?: { name: string; args: unknown }[];
   stop?: string;
@@ -26,7 +28,7 @@ export async function mockLocal(script: (LocalReply | ((body: any) => LocalReply
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += d));
-    req.on("end", () => {
+    req.on("end", async () => {
       const json = (status: number, value: unknown) => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(value));
@@ -46,6 +48,7 @@ export async function mockLocal(script: (LocalReply | ((body: any) => LocalReply
       headers.push(req.headers);
       const r = typeof next === "function" ? next(body) : next;
       if (r.error) return json(r.error.status, opts.api === "ollama" ? { error: r.error.message } : { error: { message: r.error.message } });
+      if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
       res.writeHead(200);
       // Small pieces, so anything that assumes a tag or a line arrives whole will fail.
       const pieces = (s = "") => s.match(/[\s\S]{1,3}/g) ?? [];
