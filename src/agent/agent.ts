@@ -23,6 +23,7 @@ import { isInside, isSecret, realPath } from "../safety/paths.ts";
 import { isReadOnly, parseCommand } from "../safety/commands.ts";
 import { type Action, address, addresses, approvalKey, decide, type Decision, guarded, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
+import { recallTool } from "../tools/agent/recall.ts";
 import { consultTool } from "../tools/agent/consult.ts";
 import { onDemandTools } from "../tools/agent/on-demand.ts";
 import { rememberTool } from "../tools/agent/remember.ts";
@@ -204,6 +205,7 @@ export class Agent {
         saved: (note) => this.ui.info(`Remembered: ${note}`),
       }),
       skillTool(this.skills),
+      recallTool(opts.root, this.stateDir, () => this.session.file, () => this.hearOutsiders()),
       ...(this.agentKinds.size ? [subagentTool(this.agentKinds, (task, signal) => this.runSubagent(task, signal))] : []),
       ...(opts.settings.advisor ? [consultTool(opts.settings.advisor, (question, id, signal) => this.consult(question, opts.settings.advisor!, signal, id))] : []),
       ...(opts.schedule ? [scheduleTool(opts.schedule)] : []),

@@ -31,17 +31,22 @@ export function words(text: string): string[] {
   }).map((w) => w.toLowerCase()).filter((w) => w.length > 1 && w.length < 40).map((w) => (w.length > 3 ? w.replace(/(?<!s)s$/, "") : w));
 }
 
+/** A piece of text, ready to be compared. The name it goes by counts double. */
+export function passage(name: string, from: number, text: string): Passage {
+  const about = words(name);
+  const all = [...words(text), ...about, ...about];
+  const counts = new Map<string, number>();
+  for (const w of all) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return { file: name, from, text, words: counts, length: all.length };
+}
+
 function passages(file: string, text: string): Passage[] {
   const lines = text.split("\n");
   if (lines.some((l) => l.length > 5000)) return []; // generated
   const found: Passage[] = [];
-  const about = words(file);
   for (let from = 0; from === 0 || from + OVERLAP < lines.length; from += LINES - OVERLAP) {
     const part = lines.slice(from, from + LINES).join("\n");
-    const all = [...words(part), ...about, ...about]; // the file's name says what it's about
-    const counts = new Map<string, number>();
-    for (const w of all) counts.set(w, (counts.get(w) ?? 0) + 1);
-    if (part.trim()) found.push({ file, from: from + 1, text: part, words: counts, length: all.length });
+    if (part.trim()) found.push(passage(file, from + 1, part));
   }
   return found;
 }

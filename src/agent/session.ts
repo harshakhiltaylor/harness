@@ -32,6 +32,12 @@ export interface Point {
   edits: Change[];
 }
 
+/** One request and what came of it, for searching. */
+export interface Told {
+  request: string;
+  answer: string;
+}
+
 export class Session implements Journal {
   readonly file: string;
   readonly auditFile: string;
@@ -87,18 +93,50 @@ export class Session implements Journal {
     return session;
   }
 
+  /** What other programs call this conversation. */
+  get id(): string {
+    return path.basename(this.file, ".jsonl");
+  }
+
+  /** The conversation in this folder with that id. */
+  static find(root: string, id: string, stateDir = STATE_DIR): Session | null {
+    const file = path.join(folder(root, stateDir), `${id}.jsonl`);
+    return /^[\w-]+$/.test(id) && fs.existsSync(file) ? Session.open(file) : null;
+  }
+
   /** Earlier conversations in this folder, newest first. */
-  static list(root: string, stateDir = STATE_DIR): { file: string; title: string; when: Date }[] {
+  static list(root: string, stateDir = STATE_DIR): { id: string; file: string; title: string; when: Date }[] {
     const dir = folder(root, stateDir);
     if (!fs.existsSync(dir)) return [];
     const names = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl") && !f.endsWith(".audit.jsonl"));
     return names.sort().reverse().map((name) => {
       const file = path.join(dir, name);
       const entries = readEntries(file);
-      const first = entries.find((e) => e.type === "prompt");
+      const unsaid = takenBack(entries);
+      const prompts = entries.filter((e) => e.type === "prompt");
+      const first = prompts.find((p) => !unsaid.has(p)) ?? prompts[0];
       const given = entries.findLast((e) => e.type === "name");
-      return { file, title: given?.name || first?.text || "(untitled)", when: fs.statSync(file).mtime };
+      return { id: name.slice(0, -6), file, title: given?.name || first?.text || "(untitled)", when: fs.statSync(file).mtime };
     });
+  }
+
+  /** What was asked and answered in a conversation, on all its branches. */
+  static told(file: string): { told: Told[]; outsiders: boolean } {
+    const told: Told[] = [];
+    let outsiders = false;
+    const entries = readEntries(file);
+    const unsaid = takenBack(entries);
+    for (const e of entries) {
+      if (unsaid.has(e)) continue;
+      if (e.type === "start") outsiders = !e.tracked;
+      else if (e.type === "outsiders") outsiders = true;
+      else if (e.type === "prompt") told.push({ request: e.text, answer: "" });
+      else if (e.type === "add" && told.length) {
+        const text = e.messages.filter((m) => m.role === "assistant").map((m) => (typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "")).join(""))).join("\n").trim();
+        if (text) told.at(-1)!.answer += `${text}\n`;
+      }
+    }
+    return { told, outsiders };
   }
 
   static latest(root: string, stateDir = STATE_DIR): Session | null {
@@ -220,6 +258,18 @@ export class Session implements Journal {
       this.points = this.points.filter((p) => p.turn < e.turn);
     }
   }
+}
+
+/** Requests that the user took back before there was an answer, such as one with a typing mistake. */
+function takenBack(entries: Entry[]): Set<Entry> {
+  const found = new Set<Entry>();
+  let last: Entry | null = null;
+  for (const e of entries) {
+    if (e.type === "prompt") last = e;
+    else if (e.type === "rewind" && last) found.add(last);
+    if (e.type === "rewind" || e.type === "doing" || (e.type === "add" && e.messages.some((m) => m.role === "assistant"))) last = null;
+  }
+  return found;
 }
 
 /** Skips a last line that was cut off, as when the computer lost power while saving. */
