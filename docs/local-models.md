@@ -1,0 +1,68 @@
+# Local models
+
+Name a model as `server/model`:
+
+```bash
+harness --model ollama/qwen3-coder:30b
+```
+
+`/model` lists what your running servers have. The harness never starts a server, downloads a model or loads one just to list it.
+
+## Servers that need no setup
+
+| Name | Program | Address |
+| --- | --- | --- |
+| `ollama` | Ollama | `http://127.0.0.1:11434`, or `OLLAMA_HOST` |
+| `lmstudio` | LM Studio | `http://127.0.0.1:1234/v1` |
+| `llamacpp` | llama.cpp server | `http://127.0.0.1:8080/v1` |
+| `jan` | Jan | `http://127.0.0.1:1337/v1` |
+| `vllm` | vLLM | `http://127.0.0.1:8000/v1` |
+
+## Other servers
+
+Anything with an OpenAI-style API works. A name from the table above changes that server's address.
+
+```json
+{
+  "model": "office/my-model",
+  "servers": {
+    "office": { "url": "http://10.0.0.5:8000/v1", "apiKeyEnv": "OFFICE_KEY", "contextTokens": 65536 }
+  }
+}
+```
+
+`apiKeyEnv` is the name of an environment variable, so that the key itself stays out of the file. You are warned when a server isn't on your computer.
+
+## Choosing a model
+
+- **Take one that supports tools.** Others work too, with the tools described to them as text, but less reliably.
+- **Larger is better here.** The work takes many steps, and small models lose the thread.
+
+## Conversation size
+
+`contextTokens` is how much the model can hold at once. More helps on long tasks, and needs more memory.
+
+- **Ollama** is told to use this size, up to the model's maximum.
+- **Other servers** have their size set when you start them. The harness asks the server, and assumes this number if it doesn't say.
+
+When the conversation is nearly full, older tool output is shortened, and all but the latest steps are summarized.
+
+[Scripts and workflows](orchestration.md) help small models most. A script keeps long results out of the conversation, and a workflow keeps the steps in order. [Comparing models](evals.md) shows which of your models is up to the work.
+
+## What the harness corrects
+
+Small models make mistakes that larger ones don't. The harness
+
+- reads tool calls that were written as plain text,
+- fixes numbers and lists that were sent as text,
+- keeps tool output short enough to fit,
+- asks again after an empty reply, and
+- stops a model that keeps repeating itself.
+
+A corrected call goes through the same permission check as any other.
+
+## Good to know
+
+- Ollama's cloud models run on Ollama's servers, not yours. You are warned when you pick one.
+- Local models are free, so `maxCostUsd` doesn't apply. A paid service added under `servers` isn't counted either.
+- The simulated servers in the tests follow the documented APIs. The harness hasn't been tried with a real local model yet.

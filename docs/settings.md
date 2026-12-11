@@ -1,0 +1,81 @@
+# Settings
+
+Your settings are in `~/.harness/settings.json`. `/config` shows them with the defaults filled in, and `/config <setting> <value>` changes one. A mistake in the file stops the harness from starting, so that you never run with rules that aren't active.
+
+Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
+
+```json
+{
+  "model": "ollama/qwen3-coder:30b",
+  "contextTokens": 65536,
+  "permissions": {
+    "allow": ["Bash(npm test *)", "Edit(src/**)"],
+    "deny": ["Read(private/**)"]
+  },
+  "hooks": {
+    "postToolUse": [{ "command": "npm run lint", "tools": "Edit|Write" }]
+  },
+  "ui": { "theme": "light", "keys": { "alt+d": "/diff" } }
+}
+```
+
+## Model
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `model` | `claude-opus-5-5` | A Claude model, or `server/model` for a local one |
+| `effort` | `high` | How hard the model thinks: `low`, `medium`, `high`, `xhigh`, `max` |
+| `contextTokens` | `32768` | Conversation size for local models |
+| `servers` | | More [local model servers](local-models.md#other-servers) |
+| `planModel` | | A model [for plan mode](orchestration.md#choosing-the-model-by-the-work) |
+| `escalateTo` | | A model to offer the work to when the usual one is stuck |
+| `autoModel` | the model in use | The model that checks actions in `auto` mode |
+| `parallel` | 4 for Claude, 1 for local models | How many subagents or reads run at once, up to 8 |
+| `outputStyle` | `default` | [How answers are written](extending.md#output-styles) |
+
+## Limits
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `maxTurns` | `50` | Steps for one request |
+| `maxCostUsd` | `5` | Dollars for one session. Only Claude is counted. |
+| `compactAtTokens` | `150000` | The size at which the conversation is summarized. Smaller for models that hold less. |
+
+## What the model may do
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `default` | The [mode](permissions.md#modes) to start in |
+| `permissions` | | [Rules](permissions.md#rules): `allow`, `ask` and `deny` |
+| `scripts` | `true` | Lets the model write [scripts](orchestration.md#scripts) that call its tools |
+| `autoMemory` | `false` | Lets the model keep [notes](extending.md#memory) without asking |
+| `web` | `false` | Lets the model [use the web](tools.md#the-web) |
+| `webSearchUrl` | | Where local models search. `%s` stands for the query. |
+| `mcpServers` | | [MCP servers](extending.md#mcp-servers) |
+| `hooks` | | [Hooks](extending.md#hooks) |
+| `lsp` | | More language servers, such as `{ "zig": { "command": ["zls"], "extensions": [".zig"] } }` |
+
+## Interface
+
+These go under `ui`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `theme` | `dark` | `dark`, `light`, `high-contrast` or `plain`. `NO_COLOR` works too. |
+| `vim` | `false` | Vim keys |
+| `fullscreen` | `false` | Uses the whole window |
+| `notifications` | `bell` | When the harness waits for you: `off`, `bell` or `desktop` |
+| `statusLine` | | A command whose output replaces the status line. It gets the details as JSON on stdin. |
+| `keys` | | Your own shortcuts, from a key such as `alt+d` to a command. They win over built-in keys. |
+
+## Where things are kept
+
+| In `~/.harness` | Holds |
+| --- | --- |
+| `settings.json` | Your settings |
+| `AGENTS.md` | Your instructions for every project |
+| `skills/`, `commands/`, `agents/`, `styles/` | [What you add](extending.md) |
+| `workflows/`, `extensions/` | [Code you add](orchestration.md) |
+| `plugins/` | Installed plugins |
+| `sessions/` | Conversations, undo data and audit logs |
+| `memory/`, `history/` | Notes and typed requests, per project |
