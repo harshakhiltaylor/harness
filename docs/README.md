@@ -5,6 +5,7 @@
 | [Getting started](getting-started.md) | Installing, choosing a model, a first session |
 | [The interface](interface.md) | What's on screen, keys, approvals, branches, going on after a crash |
 | [Ways of working](ways-of-working.md) | Checks, goals, races, roles, second opinions, requests from your editor |
+| [In your editor](editors.md) | Zed, JetBrains IDEs, Neovim and others |
 | [Commands](commands.md) | Every `/command` |
 | [Tools](tools.md) | What the model can do, and when it has to ask |
 | [Permissions and safety](permissions.md) | Modes, rules, the sandbox, and what they don't protect against |

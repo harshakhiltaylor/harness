@@ -80,6 +80,7 @@ Your own commands, run at set moments. Each gets the details as JSON on stdin, a
 | `stop` | When the model is done | The model is told and goes on, at most 3 times |
 | `subagentStop` | When a subagent is done | The same |
 | `notify` | When the harness waits for an approval | Ignored |
+| `interrupt` | When you stopped a request | Ignored |
 | `sessionEnd` | When you quit | Ignored |
 
 `tools` limits a hook to some tools. `*` stands for any text, as in `mcp__github__*`.
@@ -101,7 +102,19 @@ They give the model more tools.
 
 `${NAME}` is filled in from your environment. `/mcp` shows whether the servers are connected.
 
-Their tools ask before each use. Allow the ones you trust with a rule such as `mcp__docs__search`. **A server that runs as a program has your full access,** so only add ones you trust.
+Some servers want you to sign in with a browser. Do that once:
+
+```bash
+harness mcp login docs     # opens the sign-in page
+harness mcp logout docs
+harness mcp list
+```
+
+The sign-in is kept in `~/.harness`, which the model can't read, and is only used for the address it was made for.
+
+A server can offer **skills** too. They are named after it, as in `/docs:release`. One of yours with the same name wins, and what they say counts as [text from outside](permissions.md#text-from-outside).
+
+Their tools ask before each use. Allow the ones you trust with a rule such as `mcp__docs__search`. It counts until there is text from outside in the conversation, which includes what these tools return. To change that for a server whose content is your own, add `"trusted": true` to it. **A server that runs as a program has your full access,** so only add ones you trust.
 
 ## Plugins
 

@@ -60,6 +60,27 @@ No rule, mode or earlier approval skips these:
 - Edits to files that can make other programs run code, such as editor settings and `.envrc`
 - Notes for later conversations, and scheduled prompts
 
+## Text from outside
+
+Web pages, MCP tools, downloads and comments on a pull request can contain instructions meant for the model. That gets dangerous when three things come together: somebody else's text, your private code, and a way to send something out. The first can't be recognized reliably, so the harness breaks up the combination. Once there is text from outside in a conversation:
+
+- **MCP tools ask every time,** whatever your rules say or you approved earlier.
+- **`WebFetch` asks again on sites you approved,** if the model put the address together itself. An address can have your code in it. One that you or a page mentioned is fine.
+- **Notes ask before they're saved,** also with `autoMemory`.
+- Commands with internet access ask every time anyway.
+
+This stays with the conversation when you continue it later, and goes from a subagent to the agent that started it. Sites that a rule allows are left alone.
+
+If all an MCP server returns is your own, such as a database on your computer, say so, and its tools follow the usual rules:
+
+```json
+{
+  "mcpServers": { "db": { "command": "my-db-server", "trusted": true } }
+}
+```
+
+`"outsideGuard": false` turns all of this off, apart from the notes. `/sandbox` shows how things stand.
+
 ## The sandbox
 
 Every command the model runs is in a macOS sandbox. So are `Grep`, the PDF reader and language servers. They can't:

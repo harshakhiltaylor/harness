@@ -17,7 +17,10 @@ Type these in a session. `/help` shows the same list. [Skills](extending.md#skil
 | `/diff` | Shows everything the model's edits changed |
 | `/compact [what to keep]` | Replaces all but the latest messages with a summary |
 | `/handoff <goal>` | Goes on in a [new conversation](ways-of-working.md#a-fresh-start) that knows only what the goal needs |
-| `/context` | Shows how full the conversation is |
+| `/btw <question>` | Asks something [on the side](ways-of-working.md#a-question-on-the-side), even while the model works |
+| `/search <words>` | Finds something in [earlier conversations](ways-of-working.md#looking-back) here, and goes on with one |
+| `/learn` | Looks for lessons in this conversation, and lets you [choose which to keep](ways-of-working.md#looking-back) |
+| `/context` | Shows how full the conversation is, and what fills it |
 | `/export [file]` | Saves the conversation as Markdown, or as a web page if the name ends in `.html` |
 | `/copy` | Copies the last answer |
 | `/init` | Has the model write an `AGENTS.md` for the project |
@@ -61,6 +64,7 @@ The mode, model, effort, style, role, theme and vim keys last until you quit. `/
 | `/help` | Lists the commands |
 | `/status` | Shows the model, mode, folder, cost and connections |
 | `/doctor` | Checks that the sandbox, the model and the rest work |
+| `/sandbox` | Shows what commands can and can't reach |
 | `/cost` | Shows what the session has cost |
 | `/jobs`, `/tasks` | List background commands and scheduled prompts |
 | `/loop <5m or 2h> <prompt>` | Repeats a request while the harness is open. `/loop stop` ends it. |

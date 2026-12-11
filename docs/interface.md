@@ -37,7 +37,7 @@ Long pasted text is shown as `[Pasted text #1 +30 lines]` and sent in full.
 
 | Key | Does |
 | --- | --- |
-| Esc, or Ctrl+C | Interrupts the model. Ctrl+C twice quits. |
+| Esc, or Ctrl+C | Interrupts the model. If nothing had come yet, your message goes back into the input box. Ctrl+C twice quits. |
 | Esc twice | Clears what you typed. If nothing is typed, opens `/rewind`. |
 | Shift+Tab | Goes to the next [mode](permissions.md#modes) |
 | Alt+Enter, or `\` and Enter | Starts a new line |

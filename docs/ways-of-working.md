@@ -16,6 +16,8 @@ They run in that order, in the [sandbox](permissions.md#the-sandbox), and can re
 
 They're saved in your own [settings](settings.md#working) for this folder. A project can't bring its own, because they run without asking.
 
+Without checks, the model is expected to find out for itself whether its work runs. If it changed code and ran nothing afterwards, it's sent back once to do that, or to say why it can't. Only looking at files doesn't count. `"verify": false` turns this off.
+
 ## Goals
 
 ```
@@ -90,6 +92,20 @@ After `/watch on`, or with `harness --watch`, a comment that ends in `AI!` becom
 Comments starting with `#`, `--`, `;`, `%`, `/*` and `<!--` work as well, and the mark can also come first. The model removes the comment when it's done.
 
 Changes to more than three files at once are ignored, since those come from `git pull` or a formatter and the comments may not be yours. A comment in a single file that something else wrote would still count, so leave this off while other programs change your files. Requests that start this way need the same approvals as ones you type.
+
+## A question on the side
+
+`/btw why is there a second cache?` is answered from what the model already knows, without using tools. Neither the question nor the answer becomes part of the conversation, so it doesn't distract the model or fill up its memory. It works while the model is busy as well, and the work goes on meanwhile.
+
+## Looking back
+
+`/search database migration` finds earlier conversations in this folder by what was asked and answered, and continues the one you pick. The model can search them too, with `Recall`. This compares words on your computer and costs nothing.
+
+`/learn` asks the model what this conversation taught: corrections you made, commands that worked, traps. You choose which of its suggestions become [notes](extending.md#memory). Nothing is kept without you, because notes reach every later conversation.
+
+## Reviews
+
+`/review`, `/security-review` and `/deep-review` follow a `REVIEW.md` at the root of the project. Write down what reviewers there look for and what they leave alone. It can't make them leave out a real problem.
 
 ## A fresh start
 

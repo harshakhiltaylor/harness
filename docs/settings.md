@@ -50,6 +50,7 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `scripts` | `true` | Lets the model write [scripts](orchestration.md#scripts) that call its tools |
 | `autoMemory` | `false` | Lets the model keep [notes](extending.md#memory) without asking |
 | `web` | `false` | Lets the model [use the web](tools.md#the-web) |
+| `outsideGuard` | `true` | Asks before anything that could carry information out, once there is [text from outside](permissions.md#text-from-outside) in the conversation |
 | `webSearchUrl` | | Where local models search. `%s` stands for the query. |
 | `mcpServers` | | [MCP servers](extending.md#mcp-servers) |
 | `hooks` | | [Hooks](extending.md#hooks) |
@@ -60,9 +61,11 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `checks` | | Commands that [check the model's work](ways-of-working.md#checks), by project folder. `*` stands for all others. `/checks` sets them. |
+| `verify` | `true` | Sends the model back once if it changed code and [ran nothing afterwards](ways-of-working.md#checks) |
 | `autoCommit` | `false` | [Commits](ways-of-working.md#a-commit-for-each-request) what each request changed |
 | `advisor` | | A model to ask for a [second opinion](ways-of-working.md#a-second-opinion) |
 | `embedModel` | | A local model for [searching by meaning](tools.md#finding-code), such as `ollama/nomic-embed-text` |
+| `traces` | | Where to send [traces](scripting.md#traces), such as `http://localhost:4318` |
 | `profiles` | | Named sets of settings. See below. |
 
 ```json
@@ -115,4 +118,5 @@ These go under `ui`.
 | `plugins/` | Installed plugins |
 | `sessions/` | Conversations, undo data and audit logs |
 | `memory/`, `history/` | Notes and typed requests, per project |
+| `mcp-sign-in/` | Sign-ins to [MCP servers](extending.md#mcp-servers) |
 | `index/` | What `embedModel` worked out about your code, per project |

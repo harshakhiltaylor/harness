@@ -43,7 +43,7 @@ Only the data is printed. With `--output json` it is under `data`. An answer tha
 
 ## Control by another program
 
-`harness --rpc` is for editors, bots and your own interfaces. It reads commands from stdin and writes events to stdout, one JSON object a line. Closing stdin quits.
+`harness --rpc` is for bots and your own interfaces. Editors have [a protocol of their own](editors.md). It reads commands from stdin and writes events to stdout, one JSON object a line. Closing stdin quits.
 
 | Send | Does |
 | --- | --- |
@@ -70,3 +70,17 @@ Only the data is printed. With `--output json` it is under `data`. An answer tha
 The harness waits until a question is answered. `examples/rpc/client.mjs` is a small client that lets the model look but not change anything.
 
 **The program on the other side makes the decisions.** If it says yes to everything, only the sandbox and the fixed limits are left. Texts in events come from the model and from files, so clean them before you show them in a terminal or a web page.
+
+## Earlier conversations
+
+`harness sessions` lists the conversations in this folder. `harness sessions --json` gives their ids, titles, times and files.
+
+## Traces
+
+With `traces` set, every request is reported as an [OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/gen-ai/) trace, for tools such as Jaeger, Grafana or Langfuse:
+
+```json
+{ "traces": "http://localhost:4318" }
+```
+
+Each request, model call and tool call becomes a span, with subagents under the request that started them. They hold names, times, sizes, costs and who approved a call. What was said and what is in your files is never sent. If nothing answers at that address, the work goes on and you're told once.

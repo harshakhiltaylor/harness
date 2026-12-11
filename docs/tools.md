@@ -13,12 +13,13 @@ What the model can use. `/tools` lists what it has right now.
 | `Bash` | Runs a command in the [sandbox](permissions.md#the-sandbox) | Yes, apart from simple commands that only read |
 | `Job` | Reads or stops a background command | No |
 | `Lsp` | Asks a language server about errors, definitions and uses | When a server is started |
-| `WebFetch` | Opens a web page. Local models only. | Once per site |
+| `WebFetch` | Opens a web page. Local models only. | Once per site, and for [addresses it made up](permissions.md#text-from-outside) |
 | `WebSearch` | Searches the web with your own search service. Local models only. | No |
 | `Agent` | Hands a task to a subagent | No; what the subagent does is checked |
 | `Consult` | Asks [another model](ways-of-working.md#a-second-opinion). Only with `advisor`. | No; it can only read |
 | `Script` | Runs [code that calls other tools](orchestration.md#scripts) | No; each call it makes is checked |
 | `Skill` | Loads a [skill](extending.md#skills-and-commands) | No |
+| `Recall` | Searches [earlier conversations](ways-of-working.md#looking-back) about this project | No |
 | `Todo` | Shows you its plan for longer work | No |
 | `AskUser` | Asks you to choose between options | It is a question |
 | `Plan` | Submits a plan in plan mode | It is a question |
@@ -27,7 +28,7 @@ What the model can use. `/tools` lists what it has right now.
 | `FindTools`, `UseTool` | Look up and use MCP tools when there are too many to describe at once | Like the tool itself |
 | `Answer` | Hands in an answer as data, with [`--json-schema`](scripting.md#answers-that-fit-a-schema) | No |
 
-Tools from [MCP servers](extending.md#mcp-servers) are named `mcp__<server>__<tool>` and ask before each use.
+Tools from [MCP servers](extending.md#mcp-servers) are named `mcp__<server>__<tool>` and ask before each use. Once there is [text from outside](permissions.md#text-from-outside) in the conversation, no rule skips that.
 
 ## Finding code
 
@@ -58,7 +59,7 @@ You can add [your own types](extending.md#agent-types), and [workflows](orchestr
 Off by default, because what is searched for leaves your computer. Turn it on with `--web` or `"web": true`.
 
 - **Claude** searches and opens pages through Anthropic's API, without asking each time. Sites you deny, or want to be asked about, are blocked there.
-- **Local models** get `WebFetch`, which runs on your computer and asks once per site. It refuses addresses on private networks, addresses that contain a credential, and redirects to another site.
+- **Local models** get `WebFetch`, which runs on your computer and asks once per site, and again for addresses the model put together itself. It refuses addresses on private networks, addresses that contain a credential, and redirects to another site.
 - To let local models search, set `webSearchUrl` to a service that answers like [SearXNG](https://docs.searxng.org) does in its JSON format:
 
 ```json
