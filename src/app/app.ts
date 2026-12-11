@@ -8,6 +8,7 @@ import { Schedule } from "../agent/schedule.ts";
 import { Session } from "../agent/session.ts";
 import type { Command } from "../commands/command.ts";
 import { conversationCommands } from "../commands/conversation.ts";
+import { recallCommands } from "../commands/recall.ts";
 import { settingsCommands } from "../commands/settings.ts";
 import { statusCommands } from "../commands/status.ts";
 import { workCommands } from "../commands/work.ts";
@@ -212,7 +213,9 @@ export class App implements Host {
       // Commands wait for the agent to finish; anything else reaches it right away.
       typed: (line) => {
         const { text, plain } = toLine(line);
-        if (!plain && /^[/!]/.test(text)) this.queued.push({ text, plain });
+        const question = plain ? null : /^\/btw\s+(\S[\s\S]*)$/.exec(text);
+        if (question) void this.aside(question[1]!, controller.signal).catch((err) => this.front.ui.info(explain(err)));
+        else if (!plain && /^[/!]/.test(text)) this.queued.push({ text, plain });
         else this.agent.steer(text);
       },
     });
@@ -228,6 +231,13 @@ export class App implements Host {
       this.front.busy(null);
       this.watcher?.resume();
     }
+  }
+
+  /** Answers a question on the side. The agent's own work goes on meanwhile. */
+  async aside(question: string, signal: AbortSignal) {
+    const { agent } = this;
+    const answer = await agent.aside(question, signal);
+    this.print(answer || "It had no answer.");
   }
 
   async loop() {
@@ -347,15 +357,19 @@ export class App implements Host {
 
   list = (items: string[], empty: string) => this.print(items.length ? items.join("\n") : empty);
 
-  readonly commandTable: Record<string, Command> = { ...conversationCommands(this), ...settingsCommands(this), ...statusCommands(this), ...workCommands(this) };
+  readonly commandTable: Record<string, Command> = { ...conversationCommands(this), ...recallCommands(this), ...settingsCommands(this), ...statusCommands(this), ...workCommands(this) };
 
   async resume() {
     const list = Session.list(this.parts.root, this.parts.stateDir).slice(0, 15);
     if (!list.length) return this.print("There is no earlier conversation in this folder.");
     const at = await this.front.pick("Continue which one?", list.map((s) => `${s.when.toLocaleString()}  ${s.title}`));
     if (at === null) return;
-    this.agent = this.start(Session.open(list[at]!.file), this.agent.mode);
-    this.print(`Continuing ${list[at]!.title}`);
+    await this.goOnWith(list[at]!);
+  }
+
+  async goOnWith({ file, title }: { file: string; title: string }) {
+    this.agent = this.start(Session.open(file), this.agent.mode);
+    this.print(`Continuing ${title}`);
     await this.offerToGoOn();
   }
 
