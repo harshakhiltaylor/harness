@@ -30,6 +30,8 @@ export interface Frontend {
   read(signal: AbortSignal): Promise<Typed | null>;
   /** Lets the user pick from a list. Null if they cancel. */
   pick(question: string, items: string[]): Promise<number | null>;
+  /** The user interrupted a request before anything came of it, so they can change it and send it again. */
+  takeBack?(line: string): void;
   /** While the agent works: how to interrupt it, and where to send what's typed meanwhile. Null when it's done. */
   busy(work: { interrupt(): void; typed(line: Typed): void } | null): void;
   /** Call when something in the status line may have changed. */

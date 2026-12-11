@@ -580,6 +580,11 @@ export function tui(opts: TuiOptions): Frontend {
       const r = await openDialog({ title: "Choose", body: [], question: clean(question), options: shown, selected: 0, typing: null });
       return r && "option" in r ? r.option : null;
     },
+    takeBack(line) {
+      if (!editor.text) editor.set(line);
+      hint = "Nothing had come yet, so your message is back here.";
+      render();
+    },
     busy(w) {
       flush();
       if (w) {

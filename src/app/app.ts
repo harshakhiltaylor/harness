@@ -240,7 +240,14 @@ export class App implements Host {
         if (plain) await this.run((signal) => this.agent.send(line, signal));
         else if (line.startsWith("/")) await this.command(line);
         else if (line.startsWith("!")) this.shell(line.slice(1).trim());
-        else if (line) await this.run((signal) => this.agent.send(line, signal));
+        else if (line) {
+          let stopped = false;
+          await this.run(async (signal) => {
+            await this.agent.send(line, signal);
+            stopped = signal.aborted;
+          });
+          if (stopped && this.front.takeBack && this.agent.withdraw()) this.front.takeBack(line);
+        }
       } catch (err) {
         this.front.result(this.front.theme.paint("error", printable(explain(err))));
       }

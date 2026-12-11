@@ -121,6 +121,10 @@ export class Agent {
   private extensions: Extensions | undefined;
   /** Addresses the user or an outside source mentioned, as opposed to ones the model put together. */
   private known = new Set<string>();
+  /** Notes that went out with the latest request. */
+  private told: string[] = [];
+  /** The latest request hasn't had any answer. */
+  private gotNothing = false;
   /** The last change that something was run after. */
   private tried: unknown;
   private trace: Trace | null;
@@ -633,6 +637,15 @@ export class Agent {
     return [...sizes].map(([what, tokens]) => ({ what, tokens })).sort((a, b) => b.tokens - a.tokens);
   }
 
+  /** Forgets the latest request if it was interrupted before anything came of it. Says whether it did. */
+  withdraw(): boolean {
+    if (!this.gotNothing || this.steering.length || !this.session.here) return false;
+    this.gotNothing = false;
+    this.notes = [...this.told, ...this.notes];
+    this.session.append({ type: "rewind", turn: this.session.turn });
+    return true;
+  }
+
   /** Works in a role from now on, or in none. */
   setRole(role: Role | null) {
     if (!role && !this.role) return;
@@ -812,7 +825,9 @@ export class Agent {
       this.session.append({ type: "prompt", text: prompt });
     }
     if (fromHooks) parts.push(`<hook-output>\n${clip(redact(fromHooks), 10_000)}\n</hook-output>`);
+    this.told = this.notes;
     this.notes = [];
+    this.gotNothing = !this.parent;
     const text = parts.join("\n\n");
     this.add({ role: "user", content: images.length ? [{ type: "text", text }, ...images] : text });
 
@@ -854,6 +869,7 @@ export class Agent {
         throw err;
       }
 
+      this.gotNothing = false;
       if (reply.stop === "refusal") {
         // Keeping the refused exchange would likely get every later request refused as well.
         this.replace(turnStart);
@@ -1030,8 +1046,16 @@ export class Agent {
       effort,
       useTools: show,
       signal,
-      onText: (delta) => show && this.ui.text(delta),
-      onProgress: (delta) => show && this.ui.progress(delta),
+      onText: (delta) => {
+        if (!show) return;
+        this.gotNothing &&= !delta;
+        this.ui.text(delta);
+      },
+      onProgress: (delta) => {
+        if (!show) return;
+        this.gotNothing &&= !delta;
+        this.ui.progress(delta);
+      },
     }).catch((err: Error) => {
       span?.end({}, err.name);
       throw err;
