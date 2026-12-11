@@ -1112,13 +1112,14 @@ export class Agent {
     if (!parsed.success) return { ok: false, output: `Invalid input:\n${z.prettifyError(parsed.error)}` };
     const input = parsed.data;
 
-    const shown = { id: call.id, name: tool.name, preview: redact(tool.preview(input, this.workspace)), parallel: labelled, ...(under ? { agent: under } : {}) };
+    const clean = JSON.parse(redact(JSON.stringify(input ?? null)));
+    const shown: ToolCall = { id: call.id, name: tool.name, preview: redact(tool.preview(input, this.workspace)), parallel: labelled, input: clean, ...(under ? { agent: under } : {}) };
     if (input && typeof input === "object") this.callIds.set(input, call.id);
     this.ui.toolStart(shown);
-    const { allowed, reason, by } = await this.authorize(tool, input, signal, under?.label);
+    const { allowed, reason, by } = await this.authorize(tool, input, signal, call.id, under?.label);
     const span = this.trace?.start(`execute_tool ${tool.name}`, this.span, { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool.name, "harness.decided_by": by });
     this.session.audit({
-      tool: tool.name, input: JSON.parse(redact(JSON.stringify(input))), mode: this.mode, allowed, reason, by, ...(under ? { via: under.label } : {}),
+      tool: tool.name, input: clean, mode: this.mode, allowed, reason, by, ...(under ? { via: under.label } : {}),
     });
     let ok = allowed;
     let output: string;
@@ -1185,7 +1186,7 @@ export class Agent {
     return this.parent ? this.parent.requests() : this.session.points.map((p) => p.text);
   }
 
-  private async authorize(tool: Tool, input: unknown, signal: AbortSignal, from?: string) {
+  private async authorize(tool: Tool, input: unknown, signal: AbortSignal, id: string, from?: string) {
     if (this.limits && !mayUse(this.limits, tool.name)) return { allowed: false, reason: `the role "${this.limits.name}" doesn't have this tool`, by: "policy" };
     const { action, decision } = this.decide([tool.action(input)].flat());
     if (decision.action === "deny") return { allowed: false, reason: decision.reason, by: "policy" };
@@ -1211,7 +1212,7 @@ export class Agent {
       if (now.action === "allow") return { answer: "yes" as const, note: undefined };
       if (now.action === "deny") return { answer: "no" as const, note: now.reason };
       void this.hook("notify", { message: `Waiting for approval: ${tool.name}` });
-      return this.ui.ask({ tool: tool.name, preview: redact(tool.preview(input, this.workspace)), reason, canAlways, ...(from ? { agent: from } : {}) }, signal);
+      return this.ui.ask({ call: id, tool: tool.name, preview: redact(tool.preview(input, this.workspace)), reason, canAlways, ...(from ? { agent: from } : {}) }, signal);
     });
     if (answer === "no") {
       return { allowed: false, reason: note ? `the user said: ${note}` : `needs approval and didn't get it (${decision.reason})`, by: "user" };

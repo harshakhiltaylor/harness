@@ -23,7 +23,7 @@ export const jsonEvents = (event: (type: string, data: object) => void): Omit<UI
   progress: (text) => event("progress", { text }),
   info: (message) => event("notice", { message }),
   todos: (items) => event("todos", { items }),
-  toolStart: (call) => event("tool_start", call),
+  toolStart: ({ input: _, ...call }) => event("tool_start", call),
   toolEnd: ({ id, name, agent }, ok, output) => event("tool_end", { id, name, agent, ok, output }),
 });
 
@@ -83,7 +83,7 @@ export function rpcFrontend(host: Host, input: NodeJS.ReadableStream, write: (li
       const cancel = () => done(null);
       signal?.addEventListener("abort", cancel, { once: true });
       questions.set(id, done);
-      event(type, { id, ...data });
+      event(type, { ...data, id });
     });
 
   return {

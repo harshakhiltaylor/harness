@@ -16,10 +16,14 @@ export interface ToolCall {
   preview: string;
   /** Others run at the same time, so what comes back needs a label. */
   parallel: boolean;
+  /** What the tool was given, without credentials. */
+  input?: unknown;
   /** Set for a subagent's calls: what to call it, and the Agent call that started it. */
   agent?: { label: string; call: string | undefined } | undefined;
 }
 export interface Approval {
+  /** The call it's about. */
+  call?: string;
   tool: string;
   preview: string;
   reason: string;
