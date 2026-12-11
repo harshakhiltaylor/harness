@@ -2,25 +2,20 @@
 import path from "node:path";
 import readline from "node:readline/promises";
 import { parseArgs, styleText } from "node:util";
-import { systemPrompt } from "./agent/prompts.ts";
 import { Session } from "./agent/session.ts";
 import type { UI } from "./agent/types.ts";
-import { App, explain, toMode } from "./app/app.ts";
+import { type App, explain, toMode } from "./app/app.ts";
+import { openApp } from "./app/open.ts";
 import { readGoal } from "./commands/work.ts";
 import { loadSettings, projectSlug, RULE, STATE_DIR } from "./config/settings.ts";
 import { loadTasks, report, runAll } from "./evals/run.ts";
-import { connectMcp } from "./extensions/mcp.ts";
 import { applyPlugins, contents, install, installedPlugins, uninstall } from "./extensions/plugins.ts";
-import { Extensions } from "./extensions/custom.ts";
-import { loadWorkflows } from "./extensions/workflows.ts";
-import { loadAgentKinds, loadSkills, loadStyles } from "./extensions/skills.ts";
 import type { Model } from "./models/model.ts";
 import { openModel } from "./models/open.ts";
 import { openWorkspace } from "./safety/paths.ts";
 import { sandboxAvailable } from "./safety/sandbox.ts";
 import { printable } from "./safety/text.ts";
 import { answerTool, readSchema } from "./tools/agent/answer.ts";
-import { LanguageServers } from "./tools/code/lsp.ts";
 import type { Frontend, Host } from "./ui/frontend.ts";
 import { plainFrontend } from "./ui/plain.ts";
 import { jsonEvents, rpcFrontend } from "./ui/rpc.ts";
@@ -76,17 +71,21 @@ async function main() {
   if (positionals.length) throw new Error(`Unexpected "${positionals[0]}".\n\n${USAGE}`);
   if (!["text", "json", "stream-json"].includes(values.output)) throw new Error("--output takes text, json or stream-json.");
 
-  const root = openWorkspace(process.cwd());
-  const settings = loadSettings(root, STATE_DIR, values.profile);
-  applyPlugins(settings);
-  if (values.mode) settings.mode = toMode(values.mode);
-  if (values.web) settings.web = true;
-  if (values.model) settings.model = values.model;
-  if (values.fullscreen) settings.ui.fullscreen = true;
-  for (const rule of values.allow) {
-    if (!RULE.test(rule) || rule === "mcp__*") throw new Error(`"${rule}" isn't a rule. Rules look like Bash(npm test *).`);
-    settings.permissions.allow.push(rule);
-  }
+  const settingsFor = (folder: string) => {
+    const root = openWorkspace(folder);
+    const settings = loadSettings(root, STATE_DIR, values.profile);
+    applyPlugins(settings);
+    if (values.mode) settings.mode = toMode(values.mode);
+    if (values.web) settings.web = true;
+    if (values.model) settings.model = values.model;
+    if (values.fullscreen) settings.ui.fullscreen = true;
+    for (const rule of values.allow) {
+      if (!RULE.test(rule) || rule === "mcp__*") throw new Error(`"${rule}" isn't a rule. Rules look like Bash(npm test *).`);
+      settings.permissions.allow.push(rule);
+    }
+    return { root, settings };
+  };
+  const { root, settings } = settingsFor(process.cwd());
   const interactive = values.print === undefined;
   if (interactive && values["json-schema"]) throw new Error("--json-schema needs --print.");
   const answer = values["json-schema"] ? answerTool(readSchema(values["json-schema"])) : null;
@@ -95,25 +94,9 @@ async function main() {
   const previous = values.continue ? Session.latest(root) : null;
   if (values.continue && !previous) throw new Error("There is no earlier conversation in this folder.");
 
-  const model = openModel(settings.model, settings);
-  const problems: string[] = [];
-  const styles = loadStyles();
-  if (settings.outputStyle !== "default" && !styles.has(settings.outputStyle)) problems.push(`There is no output style "${settings.outputStyle}".`);
-  const mcp = await connectMcp(settings.mcpServers, (message) => problems.push(message));
-  const extensions = new Extensions();
-  await extensions.load();
-  problems.push(...extensions.status.filter((s) => / {2}failed: /.test(s)).map((s) => `Extension ${s}`));
   const simple = values.plain || !process.stdout.isTTY || process.env.TERM === "dumb";
-  const app = new App({
-    root, stateDir: STATE_DIR, settings, model, mcp,
-    session: previous ?? Session.create(root, systemPrompt(root)),
-    skills: loadSkills(root),
-    agentKinds: loadAgentKinds(root),
-    styles,
-    workflows: loadWorkflows(root),
-    extensions,
-    extraTools: answer ? [answer.tool] : [],
-    lsp: new LanguageServers(root, settings.lsp),
+  const { app, problems } = await openApp(root, settings, {
+    session: previous, extraTools: answer ? [answer.tool] : [],
     makeFrontend(host: Host): Frontend {
       if (values.rpc) return rpcFrontend(host, process.stdin, (line) => void process.stdout.write(`${line}\n`));
       const theme = new Theme(settings.ui.theme);
@@ -121,6 +104,7 @@ async function main() {
       return tui({ host, theme, settings: settings.ui, historyFile: path.join(STATE_DIR, "history", `${projectSlug(root)}.jsonl`) });
     },
   });
+  const { model } = app.parts;
   // Whatever happens, give the terminal back in working order.
   process.on("exit", () => app.front.close());
   for (const name of ["SIGTERM", "SIGHUP"] as const) process.on(name, () => process.exit(1));
