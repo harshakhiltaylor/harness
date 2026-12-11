@@ -110,7 +110,8 @@ test("Claude's own web tools follow the rules too", async () => {
 
 test("a local model gets web tools that ask per site", async () => {
   const api = await mockLocal([
-    { calls: [{ name: "WebFetch", args: { url: "http://127.0.0.1:9/" } }] }, { calls: [{ name: "WebFetch", args: { url: "http://127.0.0.1:9/other" } }] }, { text: "done" },
+    { calls: [{ name: "WebFetch", args: { url: "http://127.0.0.1:9/" } }] }, { calls: [{ name: "WebFetch", args: { url: "http://127.0.0.1:9/other" } }] },
+    { calls: [{ name: "WebFetch", args: { url: "http://127.0.0.1:9/?q=made-up" } }] }, { text: "done" },
   ], { api: "openai" });
   cleanups.push(api.close);
   const settings = { ...loadSettings(root, state), web: true, webSearchUrl: "http://localhost:1/?q=%s" };
@@ -119,8 +120,9 @@ test("a local model gets web tools that ask per site", async () => {
   const t = await setup([{ text: "" }], { answer: { answer: "always" } });
   const agent = new Agent({ model, settings, session: t.session, root, stateDir: state, ui: (t.agent as any).ui });
   assert.ok(["WebFetch", "WebSearch"].every((n) => agent.toolNames().includes(n)));
-  await agent.send("look", never);
-  assert.deepEqual(t.log.asked.map((q) => q.tool), ["WebFetch"]); // the second page is on the same site
+  await agent.send("look around, also at http://127.0.0.1:9/other", never);
+  // The second page is on the same site, and the user named it. The model put the third address together.
+  assert.deepEqual(t.log.asked.map((q) => [q.preview.includes("made-up"), q.canAlways]), [[false, true], [true, false]]);
   assert.match(JSON.stringify(api.requests.at(-1)), /private network/);
 });
 

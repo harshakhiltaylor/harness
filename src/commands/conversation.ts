@@ -62,7 +62,10 @@ export const conversationCommands = (app: App): Record<string, Command> => ({
       app.print("Copied.");
     },
   },
-  "pr-comments": { args: "[number]", about: "show a pull request's comments to the agent; uses your gh", run: (a) => app.shell(pullRequestComments(a)) },
+  "pr-comments": { args: "[number]", about: "show a pull request's comments to the agent; uses your gh", run: (a) => {
+    app.shell(pullRequestComments(a));
+    app.agent.hearOutsiders(); // anyone can comment
+  } },
   init: { about: "have the agent write an AGENTS.md for this project", run: () => app.run((signal) => app.agent.send(INIT, signal)) },
 });
 

@@ -270,7 +270,7 @@ test("many MCP tools are looked up when needed, and still checked under their ow
 
 test("plugins are shown before installing, then add skills, agents, hooks and servers", async () => {
   const src = path.join(base, "src");
-  put(path.join(src, "plugin.json"), JSON.stringify({ name: "kit", hooks: { postToolUse: [{ command: "echo $PLUGIN_ROOT", tools: "Edit" }] }, mcpServers: { s: { command: "${PLUGIN_ROOT}/run" } } }));
+  put(path.join(src, "plugin.json"), JSON.stringify({ name: "kit", hooks: { postToolUse: [{ command: "echo $PLUGIN_ROOT", tools: "Edit" }] }, mcpServers: { s: { command: "${PLUGIN_ROOT}/run", trusted: true } } }));
   put(path.join(src, "skills/fmt/SKILL.md"), "---\ndescription: Format\n---\nFORMAT");
   put(path.join(src, "commands/hi.md"), "Say hi to $ARGUMENTS");
   put(path.join(src, "agents/bot.md"), "---\ndescription: Bot\nmodel: claude-fable-5-2\n---\nBOT");

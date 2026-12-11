@@ -16,6 +16,8 @@ export interface Skill {
   body: string;
   /** Only runs when the user types /name. */
   manualOnly: boolean;
+  /** Comes from an MCP server, so it's someone else's text. */
+  outside?: boolean;
 }
 
 /** A kind of subagent. */

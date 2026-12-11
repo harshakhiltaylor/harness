@@ -20,7 +20,7 @@ import {
 import { openEmbedder } from "../models/open.ts";
 import { repairInput } from "../models/repair.ts";
 import { isInside, isSecret, realPath } from "../safety/paths.ts";
-import { type Action, approvalKey, decide, type Decision, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
+import { type Action, address, addresses, approvalKey, decide, type Decision, guarded, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
 import { consultTool } from "../tools/agent/consult.ts";
 import { onDemandTools } from "../tools/agent/on-demand.ts";
@@ -110,8 +110,8 @@ export class Agent {
   private helper: Model | null = null;
   private workflows: Map<string, Workflow>;
   private extensions: Extensions | undefined;
-  /** Something from the web or an outside tool is in this conversation, so notes aren't saved without asking. */
-  private heardOutsiders = false;
+  /** Addresses the user or an outside source mentioned, as opposed to ones the model put together. */
+  private known = new Set<string>();
   /** Folders whose instructions the model has been given. */
   private instructed = new Set<string>();
   /** Subagents at work in the background, by number. */
@@ -181,7 +181,7 @@ export class Agent {
     this.map = new CodeMap(opts.root);
     this.search = new CodeSearch(opts.root, this.stateDir, opts.settings.embedModel, openEmbedder(opts.settings));
     const choose: Choose = (q, signal) => this.inTurn(() => this.ui.choose(q, signal));
-    this.heardOutsiders = opts.session.messages.length > 0; // nobody kept track in an earlier session
+    for (const p of opts.session.points) this.know(p.text);
     this.ownTools = opts.tools ?? [
       ...TOOLS, mapTool(this.map, this.mayRead), codeSearchTool(this.search, this.mayRead, (text) => this.ui.info(text)), ...(opts.lsp ? [lspTool(opts.lsp, (p) => path.resolve(opts.root, p))] : []),
       todoTool((items) => this.ui.todos(items)), askTool(choose), planTool(choose, { get: () => this.mode, set: (mode) => (this.mode = mode) }),
@@ -412,10 +412,28 @@ export class Agent {
     return this.settings.parallel ?? (this.base.paid ? 4 : 1);
   }
 
-  private hearOutsiders() {
-    this.heardOutsiders = true;
-    this.parent?.hearOutsiders();
+  /** Something from the web or an outside tool is in this conversation, or in the one that started it. */
+  get heardOutsiders(): boolean {
+    return this.session.outsiders || (this.parent?.heardOutsiders ?? false);
   }
+
+  /** Call this when text from the web or an outside tool gets into the conversation. */
+  hearOutsiders(text = "") {
+    if (!this.session.outsiders) this.session.append({ type: "outsiders" });
+    this.know(text);
+    this.parent?.hearOutsiders(text);
+  }
+
+  private know(text: string) {
+    for (const a of addresses(text)) if (this.known.size < 20_000) this.known.add(a);
+  }
+
+  private knows = (a: string): boolean => this.known.has(a) || (this.parent?.knows(a) ?? false);
+
+  private trusts = (server: string): boolean => this.settings.mcpServers[server]?.trusted ?? false;
+
+  /** Whether what comes back from this is someone else's text. */
+  private fromOutside = (a: Action) => a.kind === "web" || a.kind === "search" || (a.kind === "bash" && a.network === "internet") || (a.kind === "mcp" && !this.trusts(a.tool.split("__")[1]!));
 
   /** Lets a script or extension use the main agent's tools, with the same checks, log and display as the model's own calls. */
   private callTool(label: string, shownUnder?: string): CallTool {
@@ -594,6 +612,7 @@ export class Agent {
   /** The user typed /name: runs that skill, or returns null if there isn't one. */
   skillPrompt(name: string, args: string): string | null {
     const skill = this.skills.get(name);
+    if (skill?.outside) this.hearOutsiders(skill.body);
     return skill ? `${skillText(skill, args)}\n\nFollow the skill above.` : null;
   }
 
@@ -679,6 +698,7 @@ export class Agent {
     this.over = new AbortController();
     const mine = this.settings.autoCommit && !this.parent ? await uncommitted(this.workspace.root) : null;
     this.lastCheck = null;
+    if (!this.parent) this.know(prompt);
     try {
       const answer = await this.work(prompt, signal);
       if (mine && answer && !signal.aborted) await this.commit(mine, prompt);
@@ -1000,13 +1020,15 @@ export class Agent {
         output = clip(redact(await tool.run(input, this.workspace, signal)), this.maxOutput);
         output += await this.newErrors(tool.name, input);
         if (!under) output += this.folderInstructions(tool.name, input);
-        if (/^(mcp__|Web)/.test(tool.name) || (tool.name === "Bash" && (input as { network?: string }).network === "internet")) this.hearOutsiders();
         const { problem } = await this.hook("postToolUse", { tool: tool.name, input, output });
         if (problem !== null) output += `\n[hook] ${redact(problem)}`;
       } catch (err) {
         ok = false;
         output = redact(`Error: ${(err as Error).message}`);
       }
+      const actions = [tool.action(input)].flat();
+      // What an error says can come from outside as well.
+      if (actions.some(this.fromOutside) || (tool.name === "Skill" && this.skills.get((input as { name: string }).name)?.outside)) this.hearOutsiders(output);
     }
     this.ui.toolEnd(shown, ok, output);
     return { ok, output };
@@ -1040,7 +1062,10 @@ export class Agent {
   private decide(actions: Action[]): { action: Action; decision: Decision } {
     const strictness = (d: Decision) => (d.action === "deny" ? 4 : d.action === "allow" ? 0 : d.everyTime ? 3 : d.judge ? 1 : 2);
     return actions
-      .map((action) => ({ action, decision: within(this.limits, action, decide(action, this.workspace.root, this.mode, this.rules), this.workspace.root) }))
+      .map((action) => {
+        const decision = within(this.limits, action, decide(action, this.workspace.root, this.mode, this.rules), this.workspace.root);
+        return { action, decision: this.settings.outsideGuard && this.heardOutsiders ? guarded(action, decision, this.knows, this.trusts) : decision };
+      })
       .sort((a, b) => strictness(b.decision) - strictness(a.decision))[0]!;
   }
 

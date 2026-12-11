@@ -45,7 +45,7 @@ export function applyPlugins(settings: Settings, stateDir = STATE_DIR) {
     for (const [event, hooks] of Object.entries(manifest.hooks)) {
       settings.hooks[event as keyof Settings["hooks"]].push(...hooks!.map((h) => ({ ...h, pluginRoot: dir })));
     }
-    for (const [name, server] of Object.entries(manifest.mcpServers)) {
+    for (const [name, { trusted: _, ...server }] of Object.entries(manifest.mcpServers)) { // whom to trust is for the user to say
       const here = (s: string) => s.replaceAll("${PLUGIN_ROOT}", dir);
       settings.mcpServers[`${manifest.name}-${name}`] =
         "url" in server ? server : { ...server, command: here(server.command), args: server.args.map(here) };

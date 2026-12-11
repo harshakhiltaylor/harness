@@ -14,6 +14,8 @@ export interface Decision {
   everyTime?: boolean;
   /** In auto mode, a second model may answer this instead of the user. */
   judge?: boolean;
+  /** Allowed because the user approved it earlier in this session, not by a rule. */
+  bySession?: boolean;
 }
 export interface Rules {
   allow: string[];
@@ -141,7 +143,7 @@ function decideWeb(url: string, rules: Rules): Decision {
   if (asked) return ask(`rule ${asked}`, true);
   const allowed = find(rules.allow, false);
   if (allowed) return allow(`rule ${allowed}`);
-  if (rules.approvedCommands?.includes(webApprovalKey(url))) return allow("approved earlier in this session");
+  if (rules.approvedCommands?.includes(webApprovalKey(url))) return { ...allow("approved earlier in this session"), bySession: true };
   return askJudge(`opens a page on ${host}`);
 }
 
@@ -217,6 +219,32 @@ export function within(limits: Limits | null, action: Action, decision: Decision
   }
   if (action.kind === "bash" && !(action.network === "none" && isReadOnly(parseCommand(action.command) ?? [])) || action.kind === "mcp") {
     return ask(`the role "${limits.name}" may only change certain files, and this could change others`, true);
+  }
+  return decision;
+}
+
+/** Addresses in a text, written the same way each time. */
+export const addresses = (text: string) =>
+  [...text.matchAll(/https?:\/\/[^\s"'<>`\])]+/g)].flatMap((m) => URL.parse(m[0].replace(/[.,;:!?]+$/, "")) ?? []).map(address);
+export const address = (url: URL | string) => {
+  const u = URL.parse(String(url));
+  return u ? `${u.origin}${u.pathname.replace(/\/$/, "")}${u.search}` : "";
+};
+
+/**
+ * Text from the web or an outside tool can hold instructions, and the project's code is in the conversation as well. So once
+ * such text is there, whatever could carry information out needs a person: rules and the automatic check can be talked into it.
+ * https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+ */
+export function guarded(action: Action, decision: Decision, known: (address: string) => boolean, trusted: (server: string) => boolean): Decision {
+  if (decision.action === "deny" || decision.everyTime) return decision;
+  if (action.kind === "mcp" && !trusted(action.tool.split("__")[1]!)) {
+    return ask("something from outside is in this conversation, and this tool could pass information on", true);
+  }
+  // An address that the model put together itself can have anything in it. Sites allowed by a rule are trusted with that.
+  if (action.kind === "web" && !known(address(action.url))) {
+    if (decision.bySession) return ask("the model put this address together itself, so it could carry information out", true);
+    if (decision.judge) return ask(`${decision.reason}, at an address the model put together itself`);
   }
   return decision;
 }

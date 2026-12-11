@@ -43,13 +43,14 @@ export interface Hook {
 }
 export const HookList: z.ZodType<Hook[]> = z.array(Hook);
 
+// trusted: what it returns is the user's own, such as a local database, so it can't mislead the model.
 // Program servers run as normal programs, outside the sandbox. ${NAME} in env and headers is read from the environment.
 export const McpServers = z
   .record(
     z.string().regex(/^[a-zA-Z0-9-]{1,40}$/, "server names use letters, digits and dashes"),
     z.union([
-      z.strictObject({ command: z.string(), args: z.array(z.string()).default([]), env: z.record(z.string(), z.string()).default({}) }),
-      z.strictObject({ url: z.url({ protocol: /^https?$/ }), headers: z.record(z.string(), z.string()).default({}) }),
+      z.strictObject({ command: z.string(), args: z.array(z.string()).default([]), env: z.record(z.string(), z.string()).default({}), trusted: z.boolean().optional() }),
+      z.strictObject({ url: z.url({ protocol: /^https?$/ }), headers: z.record(z.string(), z.string()).default({}), trusted: z.boolean().optional() }),
     ]),
   )
   .default({});
@@ -108,6 +109,8 @@ const Settings = z.strictObject({
   checks: z.record(z.string(), Checks).default({}),
   // Commits the files a request changed, once it's done.
   autoCommit: z.boolean().default(false),
+  // Asks before anything that could carry information out, once there is text from outside in the conversation.
+  outsideGuard: z.boolean().default(true),
   // A model to ask for a second opinion.
   advisor: ModelName.optional(),
   // Named sets of settings that replace the ones above, for --profile.

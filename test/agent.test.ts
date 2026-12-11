@@ -351,7 +351,7 @@ test("MCP tools work, ask first, and don't get your credentials", async () => {
 
   const t = await setup([
     use("mcp__test__echo", { text: "hi" }), use("mcp__test__echo", { text: "again" }), use("mcp__test__env", {}), { text: "ok" },
-  ], { mcpTools: mcp.tools, answer: { answer: "always" } });
+  ], { mcpTools: mcp.tools, answer: { answer: "always" }, settings: { mcpServers: { test: { command: "node", args: [], env: {}, trusted: true } } } });
   await t.send("x");
   assert.equal(lastResult(t.api.requests[1]).content, "echo: hi");
   assert.equal(lastResult(t.api.requests[3]).content, "token=undefined given=yes");

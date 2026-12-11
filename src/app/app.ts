@@ -305,6 +305,7 @@ export class App implements Host {
     else if (this.agent.skillPrompt(word, "") !== null) await this.run((signal) => this.agent.send(this.agent.skillPrompt(word, argument)!, signal));
     else if (this.parts.mcp.prompts.has(word)) {
       const text = await this.parts.mcp.prompt(word, argument);
+      if (!this.parts.settings.mcpServers[word.split(":")[0]!]?.trusted) this.agent.hearOutsiders(text);
       await this.run((signal) => this.agent.send(text, signal));
     } else this.print(`Unknown command /${word}. /help lists them.`);
     this.front.refresh();
