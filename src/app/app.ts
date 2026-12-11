@@ -44,6 +44,10 @@ export function explain(err: unknown): string {
   return message;
 }
 
+/** The user's and the project's skills, and those that MCP servers offer. */
+export const allSkills = (root: string, stateDir: string, mcp: McpConnection): Map<string, Skill> =>
+  new Map([...mcp.skills.map((s) => [s.name, s] as const), ...loadSkills(root, stateDir)]);
+
 /** What to do next. A plain line is a request to the model, even if it looks like a command. */
 interface Line {
   text: string;
@@ -325,7 +329,7 @@ export class App implements Host {
   /** Reads skills, agent types, styles, workflows and extensions again, so changes to them count. */
   async reload() {
     const { root, stateDir, extensions } = this.parts;
-    Object.assign(this.parts, { skills: loadSkills(root, stateDir), agentKinds: loadAgentKinds(root, stateDir), styles: loadStyles(stateDir), workflows: loadWorkflows(root, stateDir) });
+    Object.assign(this.parts, { skills: allSkills(root, stateDir, this.parts.mcp), agentKinds: loadAgentKinds(root, stateDir), styles: loadStyles(stateDir), workflows: loadWorkflows(root, stateDir) });
     await extensions?.load();
     this.agent = this.start(this.parts.session, this.agent.mode);
   }

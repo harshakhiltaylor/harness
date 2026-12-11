@@ -1,14 +1,21 @@
 // Connects to MCP servers from the user's settings and offers their tools, documents and prompts.
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
-import type { Settings } from "../config/settings.ts";
+import { type Settings, STATE_DIR } from "../config/settings.ts";
 import { cleanEnv } from "../safety/sandbox.ts";
-import { clip } from "../safety/text.ts";
+import { clip, redact } from "../safety/text.ts";
 import { type Tool, tool } from "../tools/tool.ts";
+import { savedSignIn } from "./mcp-sign-in.ts";
+import type { Skill } from "./skills.ts";
+
+const MAX_SKILLS = 30; // for each server
 
 export interface McpConnection {
   tools: Tool[];
+  /** Skills the servers offer, as server:name. */
+  skills: Skill[];
   /** Prompts the servers offer, as server:prompt, with the names of their arguments. */
   prompts: Map<string, string[]>;
   /** Fetches a prompt, giving the words in `text` to its arguments in order. */
@@ -31,10 +38,11 @@ const fillAll = (values: Record<string, string>) => Object.fromEntries(Object.en
 const partsText = (parts: { type: string; text?: string }[]) =>
   clip(parts.map((p) => (p.type === "text" ? (p.text ?? "") : `[${p.type} not shown]`)).join("\n"), 30_000);
 
-export async function connectMcp(servers: Settings["mcpServers"], warn: (message: string) => void): Promise<McpConnection> {
+export async function connectMcp(servers: Settings["mcpServers"], warn: (message: string) => void, stateDir = STATE_DIR): Promise<McpConnection> {
   const clients = new Map<string, Client>();
   const prompts = new Map<string, string[]>();
   const status: string[] = [];
+  const skills: Skill[] = [];
   const withResources: string[] = [];
   const found = await Promise.all(
     Object.entries(servers).map(async ([server, config]): Promise<Tool[]> => {
@@ -43,7 +51,7 @@ export async function connectMcp(servers: Settings["mcpServers"], warn: (message
       try {
         // Programs get your normal environment without credentials. Pass the ones they need in "env".
         const transport = "url" in config
-          ? new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: fillAll(config.headers) } })
+          ? new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: fillAll(config.headers) }, ...signInFor(server, config.url, stateDir) })
           : new StdioClientTransport({
               command: config.command, args: config.args, stderr: "ignore",
               env: { ...(cleanEnv(process.env) as Record<string, string>), ...fillAll(config.env) },
@@ -58,7 +66,12 @@ export async function connectMcp(servers: Settings["mcpServers"], warn: (message
             prompts.set(`${server}:${p.name}`, (p.arguments ?? []).map((a) => a.name));
           }
         }
-        status.push(`${server}  connected, ${tools.length} tools`);
+        const offered = await readSkills(client, server, config.trusted ?? false, options).catch((err: Error) => {
+          warn(`Couldn't read the skills of ${server}: ${err.message}`);
+          return [];
+        });
+        skills.push(...offered);
+        status.push(`${server}  connected, ${tools.length} tools${offered.length ? `, ${offered.length} skills` : ""}${config.trusted ? ", trusted" : ""}`);
         return tools.flatMap((t) => {
           const name = `mcp__${server}__${t.name}`;
           if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) {
@@ -68,8 +81,9 @@ export async function connectMcp(servers: Settings["mcpServers"], warn: (message
           return [wrap(client, server, name, t)];
         });
       } catch (err) {
-        status.push(`${server}  failed: ${(err as Error).message}`);
-        warn(`Couldn't connect to MCP server ${server}: ${(err as Error).message}`);
+        const why = err instanceof UnauthorizedError || (err instanceof SdkHttpError && err.status === 401) ? `sign in with: harness mcp login ${server}` : (err as Error).message;
+        status.push(`${server}  failed: ${why}`);
+        warn(`Couldn't connect to MCP server ${server}: ${why}`);
         return [];
       }
     }),
@@ -80,6 +94,7 @@ export async function connectMcp(servers: Settings["mcpServers"], warn: (message
   return {
     tools,
     prompts,
+    skills: skills.sort((a, b) => (a.name < b.name ? -1 : 1)),
     status: status.sort(),
     async prompt(name, text) {
       const [server = "", ...rest] = name.split(":");
@@ -96,6 +111,28 @@ export async function connectMcp(servers: Settings["mcpServers"], warn: (message
     },
     close: async () => void (await Promise.allSettled([...clients.values()].map((c) => c.close()))),
   };
+}
+
+const signInFor = (server: string, url: string, stateDir: string) => {
+  const authProvider = savedSignIn(server, url, stateDir);
+  return authProvider ? { authProvider } : {};
+};
+
+/** Skills come with a checksum that the client package compares. What they say is the server's text, not the user's. */
+async function readSkills(client: Client, server: string, trusted: boolean, options: { timeout: number }): Promise<Skill[]> {
+  const offered = new SkillsClient(client, { skipInvalid: true });
+  if (!offered.supported) return [];
+  const { skills } = await offered.list(undefined, options);
+  const read = await Promise.allSettled(skills.slice(0, MAX_SKILLS).map(async (s): Promise<Skill[]> => {
+    const { frontmatter = {}, body = "" } = await offered.read(s, undefined, options);
+    const name = String(frontmatter.name ?? "");
+    if (!/^[\w-]{1,60}$/.test(name)) return [];
+    return [{
+      name: `${server}:${name}`, description: clip(redact(String(frontmatter.description ?? "")).replace(/\s+/g, " "), 500), folder: s.uri,
+      body: clip(redact(body.trim()), 40_000), manualOnly: frontmatter["disable-model-invocation"] === true, outside: !trusted,
+    }];
+  }));
+  return read.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 }
 
 type Listed = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
