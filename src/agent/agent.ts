@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { type Mode, type Settings, STATE_DIR } from "../config/settings.ts";
+import { checksFor, type Mode, type Settings, STATE_DIR } from "../config/settings.ts";
 import { type HookResult, runHooks } from "../extensions/hooks.ts";
 import { asText, type Extensions } from "../extensions/custom.ts";
 import type { Workflow } from "../extensions/workflows.ts";
@@ -46,6 +46,8 @@ import { SUBAGENT, SUMMARIZE, DESCRIBE_BRANCH, systemPrompt } from "./prompts.ts
 import { describeTask, type Schedule } from "./schedule.ts";
 import type { Point, Session } from "./session.ts";
 import type { Choose, ToolCall, UI } from "./types.ts";
+import { type CheckResult, runChecks } from "./checks.ts";
+import { commitFiles, uncommitted } from "./commit.ts";
 import { createWorktree } from "./worktree.ts";
 
 type ToolUse = Anthropic.Beta.BetaToolUseBlockParam;
@@ -108,6 +110,9 @@ export class Agent {
   /** Ends the wait for those early. */
   private wake = () => {};
   private inLine: <T>(work: () => Promise<T>) => Promise<T>;
+  /** The last change the checks have seen. */
+  private checked: unknown;
+  private lastCheck: CheckResult | null = null;
   private style: Style | null | undefined; // undefined: never chosen
   private notes: string[] = []; // told to the model with the next prompt
   private settings: Settings;
@@ -438,6 +443,17 @@ export class Agent {
   /** Runs a command added by an extension. */
   extensionCommand = (name: string, args: string, signal: AbortSignal) => this.extensions!.command(name, args, this.callTool(name), signal);
 
+  /** Runs the user's checks if this request changed files. Returns what the model should fix, or "". */
+  private async runOwnChecks(signal: AbortSignal): Promise<string> {
+    const checks = this.parent ? null : checksFor(this.settings, this.workspace.root);
+    const last = this.session.changes.at(-1);
+    if (!checks || !last || last === this.checked || last.turn !== this.session.turn) return "";
+    this.lastCheck = await runChecks(checks, this.workspace, signal, (text) => this.ui.info(text));
+    this.checked = this.session.changes.at(-1); // with what the formatter changed
+    if (this.lastCheck) this.ui.info(`Checks: ${this.lastCheck.summary}.`);
+    return redact(this.lastCheck?.problem ?? "");
+  }
+
   /** An overview of the code, as the CodeMap tool gives it. */
   codeMap = (focus: string) => this.map.draw(focus, this.mayRead);
 
@@ -538,13 +554,28 @@ export class Agent {
   /** Works on a request until it's done. Returns the final answer, or "" if it stopped early. */
   async send(prompt: string, signal: AbortSignal): Promise<string> {
     this.over = new AbortController();
+    const mine = this.settings.autoCommit && !this.parent ? await uncommitted(this.workspace.root) : null;
+    this.lastCheck = null;
     try {
-      return await this.work(prompt, signal);
+      const answer = await this.work(prompt, signal);
+      if (mine && answer && !signal.aborted) await this.commit(mine, prompt);
+      return answer;
     } finally {
       this.over.abort(); // nothing goes on, or asks for approval, once the user has the prompt back
       await Promise.all(this.background);
       this.session.append({ type: "end" });
     }
+  }
+
+  /** What to call the commits while working towards a goal. */
+  private commitAs = "";
+
+  private async commit(before: Set<string>, prompt: string) {
+    const files = [...new Set(this.session.changes.filter((c) => c.turn === this.session.turn).map((c) => c.file))];
+    if (!files.length) return;
+    if (this.lastCheck && !this.lastCheck.passed) return this.ui.info("Not committed, because the checks fail.");
+    const said = await commitFiles(this.workspace.root, files, before, this.commitAs || /^<skill name="([^"]+)"/.exec(prompt)?.[1]?.replace(/^/, "Run /") || prompt).catch((err: Error) => `Not committed: ${err.message}`);
+    if (said) this.ui.info(said);
   }
 
   private async work(prompt: string, signal: AbortSignal): Promise<string> {
@@ -576,6 +607,7 @@ export class Agent {
     const repeats = new Map<string, { output: string; times: number }>();
     let emptyReplies = 0;
     let sentBack = 0;
+    let fixes = 0;
     let compactions = 0;
     let badJson = 0;
     this.helper = null;
@@ -645,6 +677,13 @@ export class Agent {
         if (this.steering.length) {
           goOn();
           this.add({ role: "user", content: this.takeSteering() });
+          continue;
+        }
+        const failed = await this.runOwnChecks(signal);
+        if (signal.aborted) return stop("Interrupted.");
+        if (failed && fixes++ < checksFor(this.settings, this.workspace.root)!.rounds) {
+          goOn();
+          this.add({ role: "user", content: `[harness] You changed files, so the user's checks ran. ${failed}\n\nFix the cause. If it isn't from your changes, or can't be fixed here, say so and finish.` });
           continue;
         }
         const { problem } = await this.hook(this.parent ? "subagentStop" : "stop", { reply: textOf(reply.content) });
