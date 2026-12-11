@@ -1,0 +1,4 @@
+{
+  "prompt": "Rename the function getUser to findUser everywhere, including where it is used. Don't change anything else.",
+  "check": "node check.mjs"
+}
