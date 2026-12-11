@@ -28,6 +28,7 @@ export const HOOK_EVENTS = [
   "stop", // when the model is done: an error sends it back to work
   "subagentStop",
   "notify", // when the harness is waiting for you
+  "interrupt", // you stopped a request
   "sessionEnd",
 ] as const;
 

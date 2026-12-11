@@ -789,6 +789,7 @@ export class Agent {
       span?.end({}, problem);
       if (!this.parent) {
         void this.trace?.send();
+        if (signal.aborted) void this.hook("interrupt", { prompt });
       }
     }
   }
