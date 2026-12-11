@@ -39,6 +39,8 @@ Type `/doctor` in a session to check that everything works, and `/help` for the 
 - **Works in your editor:** Zed, JetBrains IDEs, Neovim and others, through the [Agent Client Protocol](docs/editors.md).
 - **Breaks up prompt injection.** Once a web page or outside tool had a say, nothing that could carry your code out goes without your approval.
 - **Looks back:** search earlier conversations, ask something on the side, and keep the lessons you choose.
+- **Learns from the work.** It offers to keep what worked as a skill, looks back every few requests, and keeps nothing without you. Skills nobody uses are put away.
+- **Fits small models.** It describes only the main tools to a model that holds little, and takes old tool output out before it has to summarize.
 - **Takes requests from comments in your code,** asks another model for a second opinion, and can commit each request separately.
 - **Keeps every attempt.** `/tree` switches between branches of a conversation, files included.
 - **Survives a crash.** An interrupted request can be picked up where it stopped.

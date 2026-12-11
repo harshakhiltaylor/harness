@@ -13,7 +13,7 @@ src/
 ├── cli.ts           command-line options; puts the parts together
 ├── app/             an interactive session, conversations in editors, comments from an editor, and /doctor
 ├── commands/        slash commands: conversation, looking back, ways of working, settings, status
-├── agent/           the loop, conversations, subagents' copies, checks, commits, races, memory, scheduling, traces
+├── agent/           the loop, conversations, subagents' copies, checks, commits, races, memory, suggestions that wait, scheduling, traces
 ├── models/          Claude, local models, and correcting their tool calls
 ├── tools/
 │   ├── files/       Read, Edit, Write, NotebookEdit, PDFs, undo, finding what commands changed
@@ -22,10 +22,10 @@ src/
 │   ├── code/        language servers
 │   ├── web/         WebFetch, WebSearch
 │   ├── user/        AskUser, Plan, Todo
-│   └── agent/       Agent, Consult, Recall, Script, Skill, Remember, Schedule, Answer, MCP tools on demand
+│   └── agent/       Agent, Consult, Recall, Script, Skill, WriteSkill, Remember, Schedule, Answer, tools on demand
 ├── safety/          permission rules, reading shell commands, the sandbox, paths, secrets
 ├── scripts/         the sandboxed process that scripts, workflows and extensions run in
-├── extensions/      skills, agent types, styles, hooks, MCP servers and signing in to them, plugins, workflows, your own extensions
+├── extensions/      skills and those the agent writes, agent types, styles, hooks, MCP servers and signing in to them, plugins, workflows, your own extensions
 ├── evals/           `harness eval`
 ├── config/          settings
 └── ui/
@@ -75,6 +75,8 @@ test/                tests, and simulated model servers
 The design follows Claude Code's public documentation. Letting the model write code that calls tools, extensions in TypeScript, choosing models by phase, keeping recent messages when summarizing, a tree of requests, and control over stdin and stdout are ideas from [Pi](https://github.com/earendil-works/pi) (MIT licence). The map of the code and requests from comments come from [Aider](https://aider.chat/docs/repomap.html), competing attempts and debugging from evidence from [Cursor](https://cursor.com/docs/configuration/worktrees), roles and search by meaning from [Roo Code](https://docs.roocode.com/features/custom-modes), handing over to a new conversation and the second opinion from Amp, and profiles from Codex. No code was copied.
 
 Later additions follow what others have shown to work: editors through the [Agent Client Protocol](https://agentclientprotocol.com), side questions from [Claude Code](https://code.claude.com/docs/en/changelog) and [Codex](https://developers.openai.com/codex/changelog), lessons that a person approves from [Gemini CLI](https://geminicli.com/docs/changelogs/), taking back a message from [OpenCode](https://opencode.ai/changelog), and sending a model back that didn't test its work, which [LangChain](https://www.langchain.com/blog/improving-deep-agents-with-harness-engineering) measured. A [comparison of eleven harnesses](https://arxiv.org/html/2609.00006v1) pointed to several of them. The guard against text from outside goes back to the [lethal trifecta](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/).
+
+Learning from the work follows [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT licence): skills the agent writes and later improves, a look back every few requests, putting away skills nobody uses, and a limit on notes that makes the model choose what to keep. Here the look back saves nothing by itself: what it finds waits for you. Describing only the main tools to small models, and taking old tool output out before summarizing, follow [Pi](https://pi.dev/changelog)'s changes of 2026. No code was copied.
 
 The main difference: Pi's extensions run with your full access, and Pi leaves isolation and approvals to you. Here that code is sandboxed and every effect is checked. The price is that extensions can do less. They say what to show, for example, and the harness draws it.
 

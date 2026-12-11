@@ -10,6 +10,7 @@
 - **A workflow from a project can ask for anything the model could.** The question says which workflow is asking. Read it before you approve.
 - **MCP servers and hooks run outside the sandbox** with your full access.
 - **A web page can try to mislead the model.** The [guard](permissions.md#text-from-outside) asks before anything that could carry information out, and then it depends on you. Look at the address or the input before you approve it. Web searches, sites you allow by a rule and trusted MCP servers aren't covered. Nor is the output of commands you run yourself with `!`. A page can also offer many addresses and learn something from which ones are opened.
+- **Notes and skills that read like planted instructions are turned away,** but only plain cases are caught. Read what you approve: both reach every later conversation.
 - **Descriptions of MCP tools and skills** come from the server and are shown to the model before any of them is used. They don't count as text from outside, so only add servers you trust.
 - **`auto` mode relies on a model's judgement,** which can be wrong.
 - **`/undo`, `/rewind` and `/tree` cover files that commands changed, within limits.** Left out are files that git ignores, links, files above 1 MB, background jobs, and commands that change more than 200 files or 20 MB. Projects with more than 10,000 files or 64 MB aren't covered at all. When a changed file can't be brought back, the model is told in the command's result. Commit first if it matters.
@@ -38,6 +39,9 @@
 - A goal without a command is checked by a model, which can be wrong. Name a command where you can.
 - Signing in to an MCP server needs one that lets new programs register themselves. For others, use a token in `headers`.
 - `/btw` answers from the conversation only. It can't look anything up.
+- Looking back costs a request, and it only runs while the harness is open. Small models often suggest little of use: drop what doesn't help.
+- A model told only about the main tools may not think of looking up the others. Name a tool in your request if it should use one.
+- Taking out old tool output can remove something the model still needed. It then has to run the call again.
 - In an editor, unsaved text isn't seen and pictures can't be attached.
 - Scheduled prompts stop when you quit.
 - In full screen, hold Option (Fn in some terminals) to select text with the mouse.
