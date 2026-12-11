@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { STATE_DIR } from "../config/settings.ts";
 import { isInside, isSecret } from "../safety/paths.ts";
+import type { Limits } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
 
 export interface Skill {
@@ -136,6 +137,35 @@ export function loadStyles(stateDir = STATE_DIR): Map<string, Style> {
   return styles;
 }
 
+/** A way of working for the whole conversation, with fewer tools or only certain files. */
+export interface Role extends Limits {
+  description: string;
+  prompt: string;
+  model?: string | undefined;
+  trusted: boolean;
+}
+
+const listField = (text: string | undefined) => text?.replace(/[[\]"']/g, "").split(",").map((t) => t.trim()).filter(Boolean);
+
+export function loadRoles(root: string, stateDir = STATE_DIR): Map<string, Role> {
+  const roles = new Map<string, Role>();
+  // A role is a limit, so a project can't put a looser one in place of one that comes with the harness.
+  const all = sources(root, stateDir);
+  for (const source of [...all.filter((s) => s.within === null), ...all.filter((s) => s.within !== null)]) {
+    for (const file of listDir(path.join(source.dir, "roles")).filter((f) => f.endsWith(".md"))) {
+      const d = readDefinition(source, path.join("roles", file), file.slice(0, -3));
+      if (!d || roles.has(d.name)) continue;
+      const trusted = source.within === null;
+      // As with agent types, only the user decides where code is sent.
+      roles.set(d.name, {
+        name: d.name, description: describe(d), prompt: clip(redact(d.body.trim()), 20_000), trusted,
+        tools: listField(d.fields.tools), files: d.fields.files?.split(",").map((f) => f.trim()).filter(Boolean), model: trusted ? d.fields.model : undefined,
+      });
+    }
+  }
+  return roles;
+}
+
 const BUILT_IN_AGENTS: AgentKind[] = [
   { name: "explore", description: "can only read; for broad searches whose details you don't need", prompt: "", tools: ["Read", "Glob", "Grep", "CodeMap", "CodeSearch", "Bash", "Lsp"], readOnly: true, trusted: true },
   { name: "general", description: "can also change files and run commands, with the same approvals as you", prompt: "", readOnly: false, trusted: true },
@@ -152,7 +182,7 @@ export function loadAgentKinds(root: string, stateDir = STATE_DIR): Map<string, 
         name: d.name,
         description: describe(d),
         prompt: clip(redact(d.body.trim()), 40_000),
-        tools: d.fields.tools ? d.fields.tools.replace(/[[\]"']/g, "").split(",").map((t) => t.trim()).filter(Boolean) : undefined,
+        tools: listField(d.fields.tools),
         // Which model runs decides where code is sent and what it costs, so only the user can choose it.
         model: trusted ? d.fields.model : undefined,
         readOnly: d.fields["read-only"] === "true" || d.fields.permissionMode === "plan",

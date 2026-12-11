@@ -22,6 +22,13 @@ export interface Rules {
   /** approvalKey of commands the user approved for this session. Compared exactly: a * in one is just a *. */
   approvedCommands?: string[];
 }
+/** What a role may do at most. It only takes away: rules and modes still apply to the rest. */
+export interface Limits {
+  name: string;
+  tools?: string[] | undefined;
+  /** Patterns for the files it may change. */
+  files?: string[] | undefined;
+}
 export type Action =
   | { kind: "read" | "write"; path: string }
   | { kind: "bash"; command: string; network: Network }
@@ -194,6 +201,24 @@ function decideBash(action: { command: string; network: Network }, root: string,
       (isReadOnly([c]) || allowRules.some((r) => r.pattern === null || matchCommand(r.pattern, c.text))),
   );
   return covered ? allow("allow rules") : askJudge("runs a command");
+}
+
+/** Tools that only talk to the user or the harness. No role needs to list them. */
+const ALWAYS = new Set(["Todo", "AskUser", "Plan", "Skill", "Answer", "FindTools"]);
+
+export const mayUse = (limits: Limits, tool: string) => !limits.tools || ALWAYS.has(tool) || limits.tools.some((pattern) => matchCommand(pattern, tool));
+
+/** The decision for an action, made stricter by a role. */
+export function within(limits: Limits | null, action: Action, decision: Decision, root: string): Decision {
+  if (!limits?.files || decision.action === "deny") return decision;
+  if (action.kind === "write") {
+    const real = realPath(root, action.path);
+    return limits.files.some((pattern) => matchPath(pattern, root, real)) ? decision : deny(`the role "${limits.name}" may only change ${limits.files.join(", ")}`);
+  }
+  if (action.kind === "bash" && !(action.network === "none" && isReadOnly(parseCommand(action.command) ?? [])) || action.kind === "mcp") {
+    return ask(`the role "${limits.name}" may only change certain files, and this could change others`, true);
+  }
+  return decision;
 }
 
 export function decide(action: Action, root: string, mode: Mode, rules: Rules): Decision {

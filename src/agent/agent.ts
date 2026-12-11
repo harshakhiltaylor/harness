@@ -12,7 +12,7 @@ import { sandboxAvailable } from "../safety/sandbox.ts";
 import { answerTool } from "../tools/agent/answer.ts";
 import { scriptTool, withoutLineNumbers } from "../tools/agent/script.ts";
 import { foldersAbove, instructionsIn } from "./instructions.ts";
-import { type AgentKind, type Skill, skillText, type Style } from "../extensions/skills.ts";
+import { type AgentKind, type Role, type Skill, skillText, type Style } from "../extensions/skills.ts";
 import { imageBlock } from "../models/images.ts";
 import {
   type Block, estimateTokens, type Message, type Model, ModelError, type ModelReply, TooLongError, type ToolSpec,
@@ -20,7 +20,7 @@ import {
 import { openEmbedder } from "../models/open.ts";
 import { repairInput } from "../models/repair.ts";
 import { isInside, isSecret, realPath } from "../safety/paths.ts";
-import { type Action, approvalKey, decide, type Decision, matchCommand, mcpApprovalKey, type Rules, webApprovalKey } from "../safety/permissions.ts";
+import { type Action, approvalKey, decide, type Decision, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
 import { onDemandTools } from "../tools/agent/on-demand.ts";
 import { rememberTool } from "../tools/agent/remember.ts";
@@ -110,6 +110,7 @@ export class Agent {
   /** Ends the wait for those early. */
   private wake = () => {};
   private inLine: <T>(work: () => Promise<T>) => Promise<T>;
+  private role: Role | null = null;
   /** The last change the checks have seen. */
   private checked: unknown;
   private lastCheck: CheckResult | null = null;
@@ -262,7 +263,7 @@ export class Agent {
   /** Plan mode can have a model of its own, and a stuck model can have a helper. */
   private async useRightModel() {
     const { planModel } = this.settings;
-    const wanted = this.helper ?? (this.mode === "plan" && planModel && this.openModel && !this.parent ? this.openModel(planModel) : this.base);
+    const wanted = this.helper ?? (this.mode === "plan" && planModel && this.openModel && !this.parent ? this.openModel(planModel) : this.role?.model && this.openModel ? this.openModel(this.role.model) : this.base);
     if (wanted === this.model) return;
     (await wanted.prepare()).forEach((w) => this.ui.info(w)); // such as code leaving this computer
     this.switchTo(wanted);
@@ -454,6 +455,28 @@ export class Agent {
     return redact(this.lastCheck?.problem ?? "");
   }
 
+  /** Works in a role from now on, or in none. */
+  setRole(role: Role | null) {
+    if (!role && !this.role) return;
+    this.role = role;
+    if (this.messages.length) this.notes.push(role ? this.describeRole(role) : "The user ended your role. Nothing is limited by it any more.");
+  }
+
+  private describeRole(role: Role): string {
+    const limits = [role.tools && `you can use only these tools: ${role.tools.join(", ")}`, role.files && `you can change only files that match: ${role.files.join(", ")}`].filter(Boolean);
+    // A project's role is advice from the project, like its other instructions.
+    const tag = role.trusted ? "role" : "project-instructions";
+    return `The user gave you the role "${role.name}"${limits.length ? `; ${limits.join("; ")}` : ""}.\n<${tag}>\n${role.prompt}\n</${tag}>`;
+  }
+
+  get roleName(): string {
+    return this.role?.name ?? "";
+  }
+
+  private get limits(): Role | null {
+    return this.parent ? this.parent.limits : this.role;
+  }
+
   /** An overview of the code, as the CodeMap tool gives it. */
   codeMap = (focus: string) => this.map.draw(focus, this.mayRead);
 
@@ -547,6 +570,7 @@ export class Agent {
     this.measured = { tokens: 0, messages: 0 };
     this.notes = [];
     if (this.style !== undefined) this.setStyle(this.style);
+    if (this.role) this.notes.push(this.describeRole(this.role));
     this.setMode(this.mode); // the message that announced it may be gone
     if (!files) this.notes.push("Files may have changed since this point in the conversation. Read them again before editing.");
   }
@@ -917,7 +941,7 @@ export class Agent {
   private decide(actions: Action[]): { action: Action; decision: Decision } {
     const strictness = (d: Decision) => (d.action === "deny" ? 4 : d.action === "allow" ? 0 : d.everyTime ? 3 : d.judge ? 1 : 2);
     return actions
-      .map((action) => ({ action, decision: decide(action, this.workspace.root, this.mode, this.rules) }))
+      .map((action) => ({ action, decision: within(this.limits, action, decide(action, this.workspace.root, this.mode, this.rules), this.workspace.root) }))
       .sort((a, b) => strictness(b.decision) - strictness(a.decision))[0]!;
   }
 
@@ -927,6 +951,7 @@ export class Agent {
   }
 
   private async authorize(tool: Tool, input: unknown, signal: AbortSignal, from?: string) {
+    if (this.limits && !mayUse(this.limits, tool.name)) return { allowed: false, reason: `the role "${this.limits.name}" doesn't have this tool`, by: "policy" };
     const { action, decision } = this.decide([tool.action(input)].flat());
     if (decision.action === "deny") return { allowed: false, reason: decision.reason, by: "policy" };
 
@@ -1004,6 +1029,7 @@ export class Agent {
     } catch {} // the user has none
     parts.push(...this.projectInstructions());
     if (this.style) parts.push(`<output-style name="${this.style.name}">\nThe user wants your answers written like this:\n${this.style.text}\n</output-style>`);
+    if (this.role) parts.push(this.describeRole(this.role));
     const notes = this.memory.notes().map((n, i) => `${i + 1}. ${n}`);
     const topics = this.memory.topics().map((t) => `${t.name} (${t.notes})`);
     if (topics.length) notes.push(`More under these topics, to open with Remember: ${topics.join(", ")}`);
