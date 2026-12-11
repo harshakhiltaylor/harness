@@ -37,7 +37,7 @@ export const settingsCommands = (app: App): Record<string, Command> => ({
   memory: {
     args: "[topic] [forget <number>]", about: "show or remove notes kept for later conversations",
     run: (a) => {
-      const memory = new Memory(app.parts.root, app.parts.stateDir);
+      const memory = new Memory(app.parts.root, app.parts.stateDir, app.parts.settings.memoryLimit);
       const m = /^(?:(?!forget\b)(\S+)\s*)?(?:forget (\d+))?$/.exec(a);
       if (!m) throw new Error("Use /memory, /memory <topic>, or add: forget <number>");
       const topic = m[1];

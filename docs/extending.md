@@ -142,4 +142,8 @@ The model can ask to keep a short note about a project, such as a decision you m
 
 Longer details go under a topic, such as `deploy`. Conversations start with only the names of topics, and the model opens one when it needs it. `/memory deploy` shows it.
 
+The notes every conversation gets are limited to 4,000 characters (`memoryLimit`). Topics don't count. When they're full, the model is shown them all and has to make room first: shorten or merge notes, remove old ones, or use a topic. This keeps them short enough to matter.
+
+A note that reads like an order meant for later conversations isn't kept, such as one that says to ignore instructions, to keep something from you, or to send credentials somewhere. Neither is one with characters that don't show. This catches plain cases only; your approval is the real check.
+
 With `"autoMemory": true` the model keeps notes without asking, and tells you about each. **A file in a project can talk the model into saving a bad note,** which later conversations then believe. So it's off by default, and it asks again once the conversation has used the web, an MCP server or a command with internet access, and in conversations you resume.

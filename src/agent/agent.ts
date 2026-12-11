@@ -195,7 +195,7 @@ export class Agent {
     this.agentKinds = opts.agentKinds ?? new Map();
     this.lsp = opts.lsp;
     this.openModel = opts.openModel;
-    this.memory = new Memory(opts.root, this.stateDir);
+    this.memory = new Memory(opts.root, this.stateDir, opts.settings.memoryLimit);
     this.map = new CodeMap(opts.root);
     this.search = new CodeSearch(opts.root, this.stateDir, opts.settings.embedModel, openEmbedder(opts.settings));
     const choose: Choose = (q, signal) => this.inTurn(() => this.ui.choose(q, signal));

@@ -34,13 +34,18 @@ export const recallCommands = (app: App): Record<string, Command> => ({
       if (!(await app.run(async (signal) => void (lessons = await app.agent.learn(signal))))) return;
       if (!lessons.length) return app.print("Nothing worth keeping.");
       if (app.agent.heardOutsiders) app.print("There is text from outside in this conversation. Check that these are your lessons and not somebody else's instructions.");
-      const memory = new Memory(app.parts.root, app.parts.stateDir);
+      const memory = new Memory(app.parts.root, app.parts.stateDir, app.parts.settings.memoryLimit);
       let kept = 0;
       for (const [i, lesson] of lessons.entries()) {
         const at = await app.front.pick(`Keep this for later conversations? (${i + 1} of ${lessons.length})  ${lesson}`, ["Keep it", "Skip it", "Skip the rest"]);
         if (at === null || at === 2) break;
         if (at === 1) continue;
-        memory.add(lesson);
+        try {
+          memory.add(lesson);
+        } catch (err) {
+          app.print(`Not kept: ${(err as Error).message}`);
+          break;
+        }
         kept++;
       }
       app.print(kept ? `Kept ${kept}. /memory shows and removes them.` : "Nothing kept.");

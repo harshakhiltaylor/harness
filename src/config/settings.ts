@@ -95,6 +95,8 @@ const Settings = z.strictObject({
   scripts: z.boolean().default(true),
   // Lets the model keep notes without asking, unless it has read something from the web or an outside tool.
   autoMemory: z.boolean().default(false),
+  // The most characters of notes that every conversation gets. Notes under a topic don't count.
+  memoryLimit: z.number().int().min(500).max(50_000).default(4000),
   // The model to plan with in plan mode. The usual one then carries the plan out.
   planModel: ModelName.optional(),
   // The model to offer the work to when the usual one gets stuck.

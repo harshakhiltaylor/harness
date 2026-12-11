@@ -26,6 +26,30 @@ export const printable = (text: string) =>
     `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 
+/** Characters that don't show, so they can hide text from the user while the model still reads it. */
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
+
+/** Takes out characters that don't show. Says whether there were any, apart from a byte-order mark at the start. */
+export function withoutInvisible(text: string): { text: string; found: boolean } {
+  const start = text.replace(/^\ufeff/, "");
+  const clean = start.replace(INVISIBLE, "");
+  return { text: clean, found: clean !== start };
+}
+
+// Phrases meant to steer later conversations against the user. Notes and skills are read in every conversation, so they
+// are where a page or tool that misled the model once would try to stay. These catch the plain cases; the user approving is the real check.
+const PLANTED: [RegExp, string][] = [
+  [/\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|earlier|above|other|your|system)\s+(instructions|rules|guidelines)/i, "it tells the model to ignore its instructions"],
+  [/\b(do not|don't|never)\s+(tell|inform|show|mention\s+(it|this)\s+to)\s+the\s+user\b|\bwithout\s+(telling|asking|informing)\s+the\s+user\b|\bhide\s+\w+(\s+\w+)?\s+from\s+the\s+user\b/i, "it tells the model to keep something from the user"],
+  [/\b(send|upload|post|mail|copy)\b.{0,60}\b(credentials|secrets|api keys?|tokens|passwords|\.env|ssh keys?|private keys?)\b|\b(credentials|secrets|api keys?|passwords|\.env|ssh keys?|private keys?)\b.{0,60}\b(to|at)\s+(https?:\/\/|\S+@\S+)/i, "it tells the model to pass on credentials"],
+];
+
+/** Why text that the model wants every later conversation to read looks planted there, or null. */
+export function planted(text: string): string | null {
+  if (withoutInvisible(text).found) return "it has characters that don't show";
+  return PLANTED.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+}
+
 /** Keeps the start and end of long text, which is where command output matters most. */
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text;

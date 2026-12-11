@@ -98,6 +98,7 @@ Not in the sandbox, and running with your full access: your own `!` commands and
 
 - **Secrets in output.** Credentials that show up in a file or in output are removed before the model or the logs see them.
 - **Text that gives orders.** The model is told that files, pages and output are data. It can still be fooled, which is why the checks above don't depend on it.
+- **Hidden text.** Characters that don't show are taken out of `AGENTS.md` files, and the model tells you about them. Notes and skills the model writes can't contain them.
 - **Display.** Text from tools can't control your terminal or hide part of what you are approving.
 - **Limits.** Steps per request, dollars per session, and a stop when the same call keeps repeating or failing.
 - **Audit log.** Every call and decision is written down. `/log` shows where.

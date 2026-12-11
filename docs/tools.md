@@ -23,7 +23,7 @@ What the model can use. `/tools` lists what it has right now.
 | `Todo` | Shows you its plan for longer work | No |
 | `AskUser` | Asks you to choose between options | It is a question |
 | `Plan` | Submits a plan in plan mode | It is a question |
-| `Remember` | Keeps, removes or opens [notes](extending.md#memory) for later conversations | To keep or remove one, unless `autoMemory` is on |
+| `Remember` | Keeps, replaces, removes or opens [notes](extending.md#memory) for later conversations | To keep or remove one, unless `autoMemory` is on |
 | `Schedule` | Sends itself a prompt later | Every time, to add one |
 | `FindTools`, `UseTool` | Look up and use MCP tools when there are too many to describe at once | Like the tool itself |
 | `Answer` | Hands in an answer as data, with [`--json-schema`](scripting.md#answers-that-fit-a-schema) | No |
