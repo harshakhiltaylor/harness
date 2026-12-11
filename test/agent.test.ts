@@ -244,7 +244,7 @@ test("a subagent works in its own context and reports back", async () => {
   assert.doesNotMatch(JSON.stringify(child.messages), /main request/);
   assert.match(lastResult(parent).content, /^a.txt has two lines\n\n\[harness\] This was subagent 1\.$/);
   assert.equal(parent.messages.length, 3);
-  assert.deepEqual(child.tools.map((x: any) => x.name), ["Read", "Glob", "Grep", "Bash"]);
+  assert.deepEqual(child.tools.map((x: any) => x.name), ["Read", "Glob", "Grep", "Bash", "CodeMap", "CodeSearch"]);
   assert.doesNotMatch(fs.readFileSync(t.session.file, "utf8"), /1\\tone/);
 });
 

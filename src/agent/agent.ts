@@ -17,6 +17,7 @@ import { imageBlock } from "../models/images.ts";
 import {
   type Block, estimateTokens, type Message, type Model, ModelError, type ModelReply, TooLongError, type ToolSpec,
 } from "../models/model.ts";
+import { openEmbedder } from "../models/open.ts";
 import { repairInput } from "../models/repair.ts";
 import { isInside, isSecret, realPath } from "../safety/paths.ts";
 import { type Action, approvalKey, decide, type Decision, matchCommand, mcpApprovalKey, type Rules, webApprovalKey } from "../safety/permissions.ts";
@@ -29,6 +30,8 @@ import { type SubagentTask, subagentTool } from "../tools/agent/subagent.ts";
 import { type LanguageServers, lspTool } from "../tools/code/lsp.ts";
 import { Workspace } from "../tools/files/workspace.ts";
 import { TOOLS } from "../tools/index.ts";
+import { CodeMap, mapTool } from "../tools/search/map.ts";
+import { CodeSearch, codeSearchTool } from "../tools/search/meaning.ts";
 import { type Tool, toolSpec } from "../tools/tool.ts";
 import { askTool } from "../tools/user/ask.ts";
 import { planTool } from "../tools/user/plan.ts";
@@ -116,6 +119,8 @@ export class Agent {
   private lsp: LanguageServers | undefined;
   private openModel: ((name: string) => Model) | undefined;
   private memory: Memory;
+  private map: CodeMap;
+  private search: CodeSearch;
   private ownTools: Tool[];
   private allMcpTools: Tool[] = [];
   /** MCP tools the model has to look up first. */
@@ -156,10 +161,12 @@ export class Agent {
     this.lsp = opts.lsp;
     this.openModel = opts.openModel;
     this.memory = new Memory(opts.root, this.stateDir);
+    this.map = new CodeMap(opts.root);
+    this.search = new CodeSearch(opts.root, this.stateDir, opts.settings.embedModel, openEmbedder(opts.settings));
     const choose: Choose = (q, signal) => this.inTurn(() => this.ui.choose(q, signal));
     this.heardOutsiders = opts.session.messages.length > 0; // nobody kept track in an earlier session
     this.ownTools = opts.tools ?? [
-      ...TOOLS, ...(opts.lsp ? [lspTool(opts.lsp, (p) => path.resolve(opts.root, p))] : []),
+      ...TOOLS, mapTool(this.map, this.mayRead), codeSearchTool(this.search, this.mayRead, (text) => this.ui.info(text)), ...(opts.lsp ? [lspTool(opts.lsp, (p) => path.resolve(opts.root, p))] : []),
       todoTool((items) => this.ui.todos(items)), askTool(choose), planTool(choose, { get: () => this.mode, set: (mode) => (this.mode = mode) }),
       rememberTool(this.memory, {
         on: opts.settings.autoMemory, allowed: () => opts.settings.autoMemory && !this.heardOutsiders,
@@ -342,9 +349,9 @@ export class Agent {
       // No Agent tool, so subagents can't start more of themselves.
       tools: [...this.tools.filter((t) =>
         !t.mainOnly && !["Agent", "Todo", "Skill", "AskUser", "Plan", "Remember", "Schedule", "Answer"].includes(t.name) &&
-        !(copy && t.name === "Lsp") && // the language server only knows the original files
+        !(copy && ["Lsp", "CodeMap", "CodeSearch"].includes(t.name)) && // these know only the original files
         (!allowed || allowed.some((pattern) => matchCommand(pattern, t.name))),
-      ), ...(answer ? [answer.tool] : [])],
+      ), ...(copy ? [mapTool(new CodeMap(root), this.mayRead), codeSearchTool(new CodeSearch(root, this.stateDir), this.mayRead, () => {})] : []), ...(answer ? [answer.tool] : [])],
       ui: {
         ...this.ui,
         text: () => {}, // the report is shown when it finishes
@@ -431,6 +438,9 @@ export class Agent {
   /** Runs a command added by an extension. */
   extensionCommand = (name: string, args: string, signal: AbortSignal) => this.extensions!.command(name, args, this.callTool(name), signal);
 
+  /** An overview of the code, as the CodeMap tool gives it. */
+  codeMap = (focus: string) => this.map.draw(focus, this.mayRead);
+
   private readOnlyKind = false;
   private working = false;
 
@@ -468,6 +478,12 @@ export class Agent {
   undo(commands = true): string[] {
     const report = this.workspace.undo(undefined, false, commands);
     if (report.length) this.notes.push(`The user undid your last file changes: ${report.join("; ")}.`);
+    return report;
+  }
+
+  redo(): string[] {
+    const report = this.workspace.redo();
+    if (report.length) this.notes.push(`The user brought back the changes they had undone: ${report.join("; ")}.`);
     return report;
   }
 
@@ -780,7 +796,7 @@ export class Agent {
     };
     while (outcomes.length < calls.length) {
       const rest = calls.slice(outcomes.length);
-      const inARow = rest.findIndex((c) => !["Read", "Glob", "Grep", "Agent"].includes(c.name));
+      const inARow = rest.findIndex((c) => !["Read", "Glob", "Grep", "CodeMap", "CodeSearch", "Agent"].includes(c.name));
       const group = rest.slice(0, Math.max(1, Math.min(limit, inARow < 0 ? rest.length : inARow)));
       outcomes.push(...(await Promise.all(group.map((c) => record(c, group.length > 1)))));
     }
@@ -854,6 +870,9 @@ export class Agent {
     });
     return found.length ? `\n\n${found.join("\n")}` : "";
   }
+
+  /** Whether the rules let the model read a file without asking. Keeps the others out of the map and the search. */
+  mayRead = (name: string) => decide({ kind: "read", path: name }, this.workspace.root, this.mode, this.rules).action === "allow";
 
   /** Checks everything a call would do. The strictest decision counts. */
   private decide(actions: Action[]): { action: Action; decision: Decision } {

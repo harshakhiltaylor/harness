@@ -137,7 +137,7 @@ export function loadStyles(stateDir = STATE_DIR): Map<string, Style> {
 }
 
 const BUILT_IN_AGENTS: AgentKind[] = [
-  { name: "explore", description: "can only read; for broad searches whose details you don't need", prompt: "", tools: ["Read", "Glob", "Grep", "Bash", "Lsp"], readOnly: true, trusted: true },
+  { name: "explore", description: "can only read; for broad searches whose details you don't need", prompt: "", tools: ["Read", "Glob", "Grep", "CodeMap", "CodeSearch", "Bash", "Lsp"], readOnly: true, trusted: true },
   { name: "general", description: "can also change files and run commands, with the same approvals as you", prompt: "", readOnly: false, trusted: true },
 ];
 
