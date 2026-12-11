@@ -45,7 +45,7 @@ import { fit, textOf, transcript } from "./conversation.ts";
 import { page } from "./html.ts";
 import { judge } from "./judge.ts";
 import { Memory } from "./memory.ts";
-import { CHECK_GOAL, DESCRIBE_BRANCH, handoff, SUBAGENT, SUMMARIZE, systemPrompt, VERIFY } from "./prompts.ts";
+import { aside, CHECK_GOAL, DESCRIBE_BRANCH, handoff, LEARN, SUBAGENT, SUMMARIZE, systemPrompt, VERIFY } from "./prompts.ts";
 import { describeTask, type Schedule } from "./schedule.ts";
 import type { Point, Session } from "./session.ts";
 import type { Choose, ToolCall, UI } from "./types.ts";
@@ -595,6 +595,44 @@ export class Agent {
     return changes.slice(changes.findLastIndex((c) => c === this.tried) + 1).some((c) => c.turn === turn && !c.by && isCode(c.file));
   }
 
+  /** Answers a question about the work without becoming part of it, even while it goes on. */
+  async aside(question: string, signal: AbortSignal): Promise<string> {
+    // While tools run, the call is there but not its result, so the question goes before it.
+    const pending = this.messages.at(-1)?.role === "assistant" && JSON.stringify(this.messages.at(-1)!.content).includes('"type":"tool_use"');
+    const sofar = pending ? this.messages.slice(0, -1) : this.messages;
+    const last = sofar.at(-1);
+    const ask: Block = { type: "text", text: aside(question) };
+    const messages: Message[] = last?.role === "user"
+      ? [...sofar.slice(0, -1), { role: "user", content: [...(typeof last.content === "string" ? [{ type: "text" as const, text: last.content }] : last.content), ask] }]
+      : [...sofar, { role: "user", content: [ask] }];
+    const reply = await this.request(messages, signal, false);
+    return redact(textOf(reply.content).trim());
+  }
+
+  /** What this conversation taught that's worth a note. Nothing is saved: the user decides. */
+  async learn(signal: AbortSignal): Promise<string[]> {
+    const reply = await this.request([...this.messages, { role: "user", content: LEARN }], signal, false);
+    const old = new Set(this.memory.notes());
+    return textOf(reply.content).split("\n").flatMap((l) => /^\s*[-*] (.+)$/.exec(l)?.[1]?.trim() ?? []).map(redact).filter((n) => n.length < 500 && !old.has(n)).slice(0, 5);
+  }
+
+  /** What takes up room in the conversation, largest first. */
+  filling(): { what: string; tokens: number }[] {
+    const sizes = new Map<string, number>([["tools and instructions of the harness", estimateTokens(this.session.system) + estimateTokens(this.toolSpecs)]]);
+    const add = (what: string, part: unknown) => sizes.set(what, (sizes.get(what) ?? 0) + estimateTokens(part));
+    const names = new Map<string, string>();
+    for (const m of this.messages) {
+      if (typeof m.content === "string") add(m.role === "user" ? "requests, project instructions and summaries" : "answers", m.content);
+      else for (const b of m.content) {
+        if (b.type === "tool_use") names.set(b.id, b.name);
+        if (b.type === "tool_use") add(`${b.name} calls`, b.input);
+        else if (b.type === "tool_result") add(`${names.get(b.tool_use_id) ?? "tool"} results`, b.content);
+        else add(m.role === "user" ? "requests, project instructions and summaries" : b.type === "text" ? "answers" : "thinking", b);
+      }
+    }
+    return [...sizes].map(([what, tokens]) => ({ what, tokens })).sort((a, b) => b.tokens - a.tokens);
+  }
+
   /** Works in a role from now on, or in none. */
   setRole(role: Role | null) {
     if (!role && !this.role) return;
@@ -1001,7 +1039,7 @@ export class Agent {
     // The server tells the size of the whole conversation, with the reply in it.
     span?.end({ "gen_ai.response.finish_reasons": reply.stop, "gen_ai.usage.total_tokens": reply.tokens, "harness.cost_usd": reply.usd });
     this.budget.usd += reply.usd;
-    this.measured = { tokens: reply.tokens, messages: this.messages.length + 1 }; // + 1 for the reply, added next
+    if (show) this.measured = { tokens: reply.tokens, messages: this.messages.length + 1 }; // + 1 for the reply, added next
     return reply;
   }
 

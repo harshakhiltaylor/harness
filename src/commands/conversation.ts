@@ -44,7 +44,7 @@ export const conversationCommands = (app: App): Record<string, Command> => ({
   },
   diff: { about: "show what the agent's edits changed in this conversation", run: () => app.front.print(app.front.theme.diff(printable(app.agent.workspace.diff())) || "The agent hasn't changed any files.") },
   compact: { args: "[what to keep]", about: "replace all but the latest messages with a summary", run: (a) => app.run((signal) => app.agent.compact(signal, undefined, a)) },
-  context: { about: "show how full the conversation is", run: () => app.print(`${app.agent.contextTokens.toLocaleString("en-US")} tokens; summarized automatically after ${app.agent.compactAt.toLocaleString("en-US")}`) },
+  context: { about: "show how full the conversation is, and what fills it", run: () => app.print(`${app.agent.filling().slice(0, 12).map((f) => `${`~${f.tokens.toLocaleString("en-US")}`.padStart(9)}  ${f.what}`).join("\n")}\n${app.agent.contextTokens.toLocaleString("en-US")} tokens; summarized automatically after ${app.agent.compactAt.toLocaleString("en-US")}`) },
   export: {
     args: "[file]", about: "save the conversation as Markdown, or as a web page if the name ends in .html",
     run: (a) => {
