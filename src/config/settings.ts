@@ -113,6 +113,8 @@ const Settings = z.strictObject({
   verify: z.boolean().default(true),
   // Asks before anything that could carry information out, once there is text from outside in the conversation.
   outsideGuard: z.boolean().default(true),
+  // Where to report what the agent does, as OpenTelemetry traces: names, times, sizes and costs only.
+  traces: z.url({ protocol: /^https?$/ }).optional(),
   // A model to ask for a second opinion.
   advisor: ModelName.optional(),
   // Named sets of settings that replace the ones above, for --profile.

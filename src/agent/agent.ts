@@ -51,6 +51,7 @@ import type { Choose, ToolCall, UI } from "./types.ts";
 import { type CheckResult, runCheck, runChecks } from "./checks.ts";
 import { commitFiles, uncommitted } from "./commit.ts";
 import type { Attempt } from "./race.ts";
+import { type Span, Trace } from "./trace.ts";
 import { applyBranch, branchChanges, createWorktree } from "./worktree.ts";
 
 type ToolUse = Anthropic.Beta.BetaToolUseBlockParam;
@@ -121,6 +122,9 @@ export class Agent {
   private known = new Set<string>();
   /** The last change that something was run after. */
   private tried: unknown;
+  private trace: Trace | null;
+  /** The request being worked on, and the tool call that runs inside it. */
+  private span: Span | null = null;
   /** Folders whose instructions the model has been given. */
   private instructed = new Set<string>();
   /** Subagents at work in the background, by number. */
@@ -190,6 +194,7 @@ export class Agent {
     this.map = new CodeMap(opts.root);
     this.search = new CodeSearch(opts.root, this.stateDir, opts.settings.embedModel, openEmbedder(opts.settings));
     const choose: Choose = (q, signal) => this.inTurn(() => this.ui.choose(q, signal));
+    this.trace = opts.parent ? opts.parent.trace : opts.settings.traces ? new Trace(opts.settings.traces, (text) => this.ui.info(text)) : null;
     for (const p of opts.session.points) this.know(p.text);
     this.ownTools = opts.tools ?? [
       ...TOOLS, mapTool(this.map, this.mayRead), codeSearchTool(this.search, this.mayRead, (text) => this.ui.info(text)), ...(opts.lsp ? [lspTool(opts.lsp, (p) => path.resolve(opts.root, p))] : []),
@@ -715,14 +720,23 @@ export class Agent {
     const mine = this.settings.autoCommit && !this.parent ? await uncommitted(this.workspace.root) : null;
     this.lastCheck = null;
     if (!this.parent) this.know(prompt);
+    const span = this.span = this.trace?.start(`invoke_agent ${this.parent ? "subagent" : "harness"}`, this.parent?.span ?? null, {
+      "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": this.parent ? "subagent" : "harness", "gen_ai.conversation.id": path.basename(this.session.file, ".jsonl"),
+    }) ?? null;
+    let problem = "it stopped early";
     try {
       const answer = await this.work(prompt, signal);
+      if (answer) problem = "";
       if (mine && answer && !signal.aborted) await this.commit(mine, prompt);
       return answer;
     } finally {
       this.over.abort(); // nothing goes on, or asks for approval, once the user has the prompt back
       await Promise.all(this.background);
       this.session.append({ type: "end" });
+      span?.end({}, problem);
+      if (!this.parent) {
+        void this.trace?.send();
+      }
     }
   }
 
@@ -968,6 +982,7 @@ export class Agent {
       throw new LimitError(`Stopped: this session has used its $${maxCostUsd} budget (maxCostUsd in settings).`);
     }
     const fixed = estimateTokens(this.session.system) + (show ? estimateTokens(this.toolSpecs) : 0);
+    const span = this.trace?.start(`chat ${this.model.name}`, this.span, { "gen_ai.operation.name": "chat", "gen_ai.request.model": this.model.name });
     const reply = await this.model.complete({
       system: this.session.system,
       tools: this.toolSpecs,
@@ -977,7 +992,12 @@ export class Agent {
       signal,
       onText: (delta) => show && this.ui.text(delta),
       onProgress: (delta) => show && this.ui.progress(delta),
+    }).catch((err: Error) => {
+      span?.end({}, err.name);
+      throw err;
     });
+    // The server tells the size of the whole conversation, with the reply in it.
+    span?.end({ "gen_ai.response.finish_reasons": reply.stop, "gen_ai.usage.total_tokens": reply.tokens, "harness.cost_usd": reply.usd });
     this.budget.usd += reply.usd;
     this.measured = { tokens: reply.tokens, messages: this.messages.length + 1 }; // + 1 for the reply, added next
     return reply;
@@ -1031,6 +1051,7 @@ export class Agent {
     if (input && typeof input === "object") this.callIds.set(input, call.id);
     this.ui.toolStart(shown);
     const { allowed, reason, by } = await this.authorize(tool, input, signal, under?.label);
+    const span = this.trace?.start(`execute_tool ${tool.name}`, this.span, { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool.name, "harness.decided_by": by });
     this.session.audit({
       tool: tool.name, input: JSON.parse(redact(JSON.stringify(input))), mode: this.mode, allowed, reason, by, ...(under ? { via: under.label } : {}),
     });
@@ -1054,6 +1075,7 @@ export class Agent {
       if (actions.some(this.fromOutside) || (tool.name === "Skill" && this.skills.get((input as { name: string }).name)?.outside)) this.hearOutsiders(output);
       if (actions.some((a) => a.kind === "bash" && !looksOnly(a.command))) for (let a: Agent | undefined = this; a; a = a.parent) a.tried = a.session.changes.at(-1);
     }
+    span?.end({ "harness.output_size": output.length }, allowed ? (ok ? "" : "the tool failed") : "refused");
     this.ui.toolEnd(shown, ok, output);
     return { ok, output };
   }
