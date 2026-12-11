@@ -2,8 +2,8 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { git } from "../../agent/worktree.ts";
 import { isProtected, isSecret } from "../../safety/paths.ts";
+import { projectFiles } from "./project.ts";
 
 const MAX_FILES = 10_000;
 const MAX_FILE = 1_000_000;
@@ -11,7 +11,6 @@ const MAX_TOTAL = 64_000_000;
 /** More than this in one command is a checkout or an installation, and not something to take back file by file. */
 const MAX_CHANGED = 200;
 const MAX_SAVED = 20_000_000;
-const SKIPPED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", ".next", ".cache", "vendor", "Pods"]);
 
 export interface Found {
   file: string;
@@ -97,9 +96,8 @@ export class Tracker {
 
   /** Every file of the project that isn't ignored. Null if there are too many. */
   private async look(): Promise<Map<string, Known> | null> {
-    const files = await git(this.root, "ls-files", "-co", "--exclude-standard", "-z")
-      .then((out) => out.split("\0").filter(Boolean), () => this.walk());
-    if (!files || files.length > MAX_FILES) return null;
+    const files = await projectFiles(this.root, MAX_FILES);
+    if (!files) return null;
     const now = new Map<string, Known>();
     let total = 0;
     for (const name of files) {
@@ -110,23 +108,6 @@ export class Tracker {
       if ((total += known.content?.length ?? 0) > MAX_TOTAL) return null;
     }
     return now;
-  }
-
-  private walk(): string[] | null {
-    const files: string[] = [];
-    const folders = [""];
-    for (let dir = folders.pop(); dir !== undefined; dir = folders.pop()) {
-      let entries: fs.Dirent[] = [];
-      try {
-        entries = fs.readdirSync(path.join(this.root, dir), { withFileTypes: true });
-      } catch {} // gone, or not ours to read
-      for (const e of entries) {
-        if (e.isDirectory() && !SKIPPED.has(e.name)) folders.push(path.join(dir, e.name));
-        else if (!e.isDirectory()) files.push(path.join(dir, e.name));
-      }
-      if (files.length > MAX_FILES) return null;
-    }
-    return files;
   }
 
   /** Reads a file unless it's the same as before. Null if it isn't there, or shouldn't be kept. */
