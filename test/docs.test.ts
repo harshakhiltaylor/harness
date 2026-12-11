@@ -77,7 +77,7 @@ test("every tool is in the docs", async () => {
   const { agent } = await setup([{ text: "" }], { extra: { schedule: new Schedule(), lsp } });
   const first = [...page("tools").matchAll(/^\| (`\w+`(?:, `\w+`)*) \|/gm)].flatMap((m) => m[1]!.replace(/`/g, "").split(", "));
   for (const name of [...agent.toolNames(), WEB_FETCH.name]) assert.ok(first.includes(name), name);
-  const extra = ["WebFetch", "WebSearch", "FindTools", "UseTool", "Answer"];
+  const extra = ["WebFetch", "WebSearch", "FindTools", "UseTool", "Answer", "Consult"];
   for (const name of first) assert.ok(agent.toolNames().includes(name) || extra.includes(name), `${name} doesn't exist`);
 });
 

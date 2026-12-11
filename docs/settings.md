@@ -55,6 +55,42 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `hooks` | | [Hooks](extending.md#hooks) |
 | `lsp` | | More language servers, such as `{ "zig": { "command": ["zls"], "extensions": [".zig"] } }` |
 
+## Working
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `checks` | | Commands that [check the model's work](ways-of-working.md#checks), by project folder. `*` stands for all others. `/checks` sets them. |
+| `autoCommit` | `false` | [Commits](ways-of-working.md#a-commit-for-each-request) what each request changed |
+| `advisor` | | A model to ask for a [second opinion](ways-of-working.md#a-second-opinion) |
+| `embedModel` | | A local model for [searching by meaning](tools.md#finding-code), such as `ollama/nomic-embed-text` |
+| `profiles` | | Named sets of settings. See below. |
+
+```json
+{
+  "checks": {
+    "/Users/me/shop": { "format": "npm run format", "test": "npm test", "rounds": 3 }
+  }
+}
+```
+
+`rounds` is how often the model may try to repair what the checks find.
+
+## Profiles
+
+A profile holds only what differs from your other settings. `harness --profile private` uses it for one session:
+
+```json
+{
+  "model": "claude-opus-5-5",
+  "profiles": {
+    "private": { "model": "ollama/qwen3-coder:30b", "web": false },
+    "careful": { "mode": "plan", "permissions": { "allow": [] } }
+  }
+}
+```
+
+Groups such as `ui` and `permissions` are combined name by name. A list replaces the one it names.
+
 ## Interface
 
 These go under `ui`.
@@ -74,8 +110,9 @@ These go under `ui`.
 | --- | --- |
 | `settings.json` | Your settings |
 | `AGENTS.md` | Your instructions for every project |
-| `skills/`, `commands/`, `agents/`, `styles/` | [What you add](extending.md) |
+| `skills/`, `commands/`, `agents/`, `styles/`, `roles/` | [What you add](extending.md) |
 | `workflows/`, `extensions/` | [Code you add](orchestration.md) |
 | `plugins/` | Installed plugins |
 | `sessions/` | Conversations, undo data and audit logs |
 | `memory/`, `history/` | Notes and typed requests, per project |
+| `index/` | What `embedModel` worked out about your code, per project |
