@@ -109,6 +109,8 @@ const Settings = z.strictObject({
   checks: z.record(z.string(), Checks).default({}),
   // Commits the files a request changed, once it's done.
   autoCommit: z.boolean().default(false),
+  // Sends the model back once if it changed code without running anything. Not needed where there are checks.
+  verify: z.boolean().default(true),
   // Asks before anything that could carry information out, once there is text from outside in the conversation.
   outsideGuard: z.boolean().default(true),
   // A model to ask for a second opinion.

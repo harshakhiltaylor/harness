@@ -20,6 +20,7 @@ import {
 import { openEmbedder } from "../models/open.ts";
 import { repairInput } from "../models/repair.ts";
 import { isInside, isSecret, realPath } from "../safety/paths.ts";
+import { isReadOnly, parseCommand } from "../safety/commands.ts";
 import { type Action, address, addresses, approvalKey, decide, type Decision, guarded, matchCommand, mayUse, mcpApprovalKey, type Rules, webApprovalKey, within } from "../safety/permissions.ts";
 import { clip, redact } from "../safety/text.ts";
 import { consultTool } from "../tools/agent/consult.ts";
@@ -31,7 +32,7 @@ import { type SubagentTask, subagentTool } from "../tools/agent/subagent.ts";
 import { type LanguageServers, lspTool } from "../tools/code/lsp.ts";
 import { Workspace } from "../tools/files/workspace.ts";
 import { TOOLS } from "../tools/index.ts";
-import { CodeMap, mapTool } from "../tools/search/map.ts";
+import { CodeMap, isCode, mapTool } from "../tools/search/map.ts";
 import { CodeSearch, codeSearchTool } from "../tools/search/meaning.ts";
 import { type Tool, toolSpec } from "../tools/tool.ts";
 import { askTool } from "../tools/user/ask.ts";
@@ -43,7 +44,7 @@ import { fit, textOf, transcript } from "./conversation.ts";
 import { page } from "./html.ts";
 import { judge } from "./judge.ts";
 import { Memory } from "./memory.ts";
-import { CHECK_GOAL, DESCRIBE_BRANCH, handoff, SUBAGENT, SUMMARIZE, systemPrompt } from "./prompts.ts";
+import { CHECK_GOAL, DESCRIBE_BRANCH, handoff, SUBAGENT, SUMMARIZE, systemPrompt, VERIFY } from "./prompts.ts";
 import { describeTask, type Schedule } from "./schedule.ts";
 import type { Point, Session } from "./session.ts";
 import type { Choose, ToolCall, UI } from "./types.ts";
@@ -89,6 +90,12 @@ interface AgentOptions {
 const MAX_MCP_SHARE = 0.1;
 const GOAL_ROUNDS = 10;
 
+/** A command that only shows something proves nothing about whether the code works. */
+const looksOnly = (command: string) => {
+  const parsed = parseCommand(command);
+  return parsed !== null && isReadOnly(parsed);
+};
+
 /** How a subagent started by the harness itself differs from one the model asks for. */
 interface Special {
   label?: string;
@@ -112,6 +119,8 @@ export class Agent {
   private extensions: Extensions | undefined;
   /** Addresses the user or an outside source mentioned, as opposed to ones the model put together. */
   private known = new Set<string>();
+  /** The last change that something was run after. */
+  private tried: unknown;
   /** Folders whose instructions the model has been given. */
   private instructed = new Set<string>();
   /** Subagents at work in the background, by number. */
@@ -572,6 +581,13 @@ export class Agent {
     return redact(this.lastCheck?.problem ?? "");
   }
 
+  /** The model changed code in this request and hasn't run anything since. */
+  private untried(): boolean {
+    if (!this.settings.verify || this.parent || !sandboxAvailable() || checksFor(this.settings, this.workspace.root) || !this.tools.some((t) => t.name === "Bash")) return false;
+    const { changes, turn } = this.session;
+    return changes.slice(changes.findLastIndex((c) => c === this.tried) + 1).some((c) => c.turn === turn && !c.by && isCode(c.file));
+  }
+
   /** Works in a role from now on, or in none. */
   setRole(role: Role | null) {
     if (!role && !this.role) return;
@@ -751,6 +767,7 @@ export class Agent {
     let emptyReplies = 0;
     let sentBack = 0;
     let fixes = 0;
+    let remindedToVerify = false;
     let compactions = 0;
     let badJson = 0;
     this.helper = null;
@@ -827,6 +844,12 @@ export class Agent {
         if (failed && fixes++ < checksFor(this.settings, this.workspace.root)!.rounds) {
           goOn();
           this.add({ role: "user", content: `[harness] You changed files, so the user's checks ran. ${failed}\n\nFix the cause. If it isn't from your changes, or can't be fixed here, say so and finish.` });
+          continue;
+        }
+        if (!remindedToVerify && this.untried()) {
+          remindedToVerify = true;
+          goOn();
+          this.add({ role: "user", content: VERIFY });
           continue;
         }
         const { problem } = await this.hook(this.parent ? "subagentStop" : "stop", { reply: textOf(reply.content) });
@@ -1029,6 +1052,7 @@ export class Agent {
       const actions = [tool.action(input)].flat();
       // What an error says can come from outside as well.
       if (actions.some(this.fromOutside) || (tool.name === "Skill" && this.skills.get((input as { name: string }).name)?.outside)) this.hearOutsiders(output);
+      if (actions.some((a) => a.kind === "bash" && !looksOnly(a.command))) for (let a: Agent | undefined = this; a; a = a.parent) a.tried = a.session.changes.at(-1);
     }
     this.ui.toolEnd(shown, ok, output);
     return { ok, output };

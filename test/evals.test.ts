@@ -41,7 +41,7 @@ test("the example tasks pass when solved and fail when not, for each model", { s
     return next ? { tools: next } : { text: "Done." };
   });
   assert.equal(r.code, 1);
-  assert.match(r.out, /claude-opus-5-5\s+2\/2\s+3\.0\s+0\.0/);
+  assert.match(r.out, /claude-opus-5-5\s+2\/2\s+4\.0\s+0\.0/); // the fourth: it ran nothing, so it was asked to
   assert.match(r.out, /claude-sonnet-5-5\s+0\/2/);
   assert.match(r.out, /fix-sum\s+1\/1\s+0\/1/);
   assert.doesNotMatch(r.api.requests.map((b) => JSON.stringify(b.messages)).join(), /works for one number/); // the hidden tests stay hidden

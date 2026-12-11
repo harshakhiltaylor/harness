@@ -49,6 +49,9 @@ interface Source {
 
 const kind = (name: string) => path.extname(name).slice(1).toLowerCase();
 
+/** Whether a file is source code, as opposed to text or data. */
+export const isCode = (name: string) => kind(name) in DEFINITIONS;
+
 export function readSource(name: string, text: string): Source {
   const patterns = DEFINITIONS[kind(name)] ?? [];
   const definitions: Definition[] = [];

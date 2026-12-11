@@ -32,6 +32,9 @@ Write down what an agent needs to know for that, and only that: the relevant fil
 they were made, limits the user set, what was tried and didn't work, and what is still open. Leave out everything that doesn't matter \
 for the goal. Don't start working on it. Write only the notes.`;
 
+export const VERIFY = `[harness] You changed code, but ran nothing after that. Find out whether it works: run the tests that cover it, or the code itself, and read all of the output. \
+Compare what it does with what was asked, not with what you wrote. If nothing here can be run, say so in one sentence and finish.`;
+
 export const CHECK_GOAL = `Check whether a goal has been reached in this project. Look at the files themselves; don't believe claims. \
 You can read and search, but not change anything or run programs. If part of it can only be proven by running something, judge by the code and say so. \
 The goal counts as reached only if every part of it is.`;
