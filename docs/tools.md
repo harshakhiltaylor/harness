@@ -26,7 +26,7 @@ What the model can use. `/tools` lists what it has right now.
 | `Plan` | Submits a plan in plan mode | It is a question |
 | `Remember` | Keeps, replaces, removes or opens [notes](extending.md#memory) for later conversations | To keep or remove one, unless `autoMemory` is on |
 | `Schedule` | Sends itself a prompt later | Every time, to add one |
-| `FindTools`, `UseTool` | Look up and use MCP tools when there are too many to describe at once | Like the tool itself |
+| `FindTools`, `UseTool` | Look up and use tools that aren't described to the model: many MCP tools, or all but the main ones for a [small model](local-models.md#conversation-size) | Like the tool itself |
 | `Answer` | Hands in an answer as data, with [`--json-schema`](scripting.md#answers-that-fit-a-schema) | No |
 
 Tools from [MCP servers](extending.md#mcp-servers) are named `mcp__<server>__<tool>` and ask before each use. Once there is [text from outside](permissions.md#text-from-outside) in the conversation, no rule skips that.

@@ -183,3 +183,48 @@ test("another model can do the look back, and gets the conversation as text", as
   assert.equal(sent.length, 1);
   assert.match(JSON.stringify(sent[0].content), /<conversation>[\s\S]*ship it[\s\S]*Shipped with make ship[\s\S]*Look back/);
 });
+
+test("a small model is told about the main tools only, and looks up or names the rest", async () => {
+  const t = await setup([
+    use("FindTools", { query: "notes" }),
+    use("Remember", { action: "read" }), // called by name without looking it up first
+    use("Remember", { action: "keep" }),
+    use("UseTool", { name: "CodeMap", input: {} }),
+    { text: "done" },
+  ], { settings: { leanTools: "on" } });
+  await t.send("look around");
+  const names = t.api.requests[0].tools.map((x: { name: string }) => x.name);
+  assert.deepEqual(names.filter((n: string) => !["FindTools", "UseTool"].includes(n)).sort(), ["AskUser", "Bash", "Edit", "Glob", "Grep", "Plan", "Read", "Skill", "Todo", "Write"]);
+  const find = t.api.requests[0].tools.find((x: { name: string }) => x.name === "FindTools");
+  assert.match(find.description, /- Remember: Notes about this project for later conversations, such as a decision/);
+  assert.match(find.description, /- WriteSkill: Keep a way of working as a skill/);
+  const results = t.api.requests.slice(1).map((r) => lastResult(r).content as string);
+  assert.match(results[0]!, /^Remember\n/);
+  assert.equal(results[1], "There are no notes here.");
+  assert.match(results[2]!, /^Invalid input:[\s\S]*Its input: \{/);
+  assert.doesNotMatch(results[3]!, /no tool named/);
+  assert.ok(t.agent.toolNames().includes("CodeSearch"));
+
+  const off = await setup([{ text: "hi" }], { settings: { leanTools: "off" } });
+  await off.send("hi");
+  assert.ok(off.api.requests[0].tools.some((x: { name: string }) => x.name === "Remember"));
+});
+
+test("subagents look up only the tools they may use", async () => {
+  fs.mkdirSync(path.join(state, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(state, "agents", "reader.md"), "---\nname: reader\ndescription: Reads\ntools: Read, CodeMap\n---\nRead things.\n");
+  const t = await setup([
+    use("Agent", { type: "reader", description: "look", prompt: "look" }),
+    use("UseTool", { name: "Remember", input: { action: "read" } }),
+    use("UseTool", { name: "CodeMap", input: {} }),
+    { text: "child done" },
+    { text: "done" },
+  ], { settings: { leanTools: "on" } });
+  await t.send("go");
+  const child = t.api.requests[1];
+  const find = child.tools.find((x: { name: string }) => x.name === "FindTools");
+  assert.match(find.description, /- CodeMap:/);
+  assert.doesNotMatch(find.description, /Remember|WriteSkill|Schedule/);
+  assert.match(lastResult(t.api.requests[2]).content, /no tool named Remember/);
+  assert.doesNotMatch(lastResult(t.api.requests[3]).content, /no tool named/);
+});

@@ -97,6 +97,9 @@ const Settings = z.strictObject({
   autoMemory: z.boolean().default(false),
   // The most characters of notes that every conversation gets. Notes under a topic don't count.
   memoryLimit: z.number().int().min(500).max(50_000).default(4000),
+  // Describes only the main tools to the model, which looks up the rest when it needs them. "auto": when all of them would take
+  // more than a tenth of what the model can hold, as with small local models.
+  leanTools: z.enum(["auto", "on", "off"]).default("auto"),
   // Skills the agent wrote are put away after this many days without use. 0 keeps them.
   skillArchiveDays: z.number().int().min(0).default(30),
   // After this many requests, a look back over the conversation suggests notes and skills, which wait for you. 0 turns it off.

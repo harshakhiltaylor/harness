@@ -320,3 +320,15 @@ test("input repair fixes form, not meaning", () => {
   assert.equal(matchName("functions.read", ["Read"]), "Read");
   assert.equal(matchName("reader", ["Read"]), undefined);
 });
+
+test("a model that holds little is told about the main tools only", async () => {
+  const small = await setup([{ text: "hi" }], { contextTokens: 8192 });
+  await small.send("hi");
+  const names = small.mock.requests[0].tools.map((x: any) => x.function.name);
+  assert.ok(names.includes("Read") && names.includes("FindTools"));
+  assert.ok(!names.includes("Remember") && !names.includes("CodeMap"));
+  const big = await setup([{ text: "hi" }], { contextTokens: 200_000 });
+  await big.send("hi");
+  assert.ok(big.mock.requests[0].tools.some((x: any) => x.function.name === "Remember"));
+});
+

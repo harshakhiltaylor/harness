@@ -47,6 +47,8 @@ Anything with an OpenAI-style API works. A name from the table above changes tha
 
 When the conversation is nearly full, older tool output is shortened, and all but the latest steps are summarized.
 
+The descriptions of all tools take about 4,000 tokens, half of what an 8K model holds. So when they'd take more than a tenth, the model is told only about the main ones: reading, editing, searching, commands, the task list, questions, plans and skills. `FindTools` lists the others by name with one line each, and shows how to call one when the model needs it. A model that calls one by name right away gets it too, and every call goes through the same checks. `"leanTools": "on"` does this for any model, and `"off"` never.
+
 [Scripts and workflows](orchestration.md) help small models most. A script keeps long results out of the conversation, and a workflow keeps the steps in order. [Comparing models](evals.md) shows which of your models is up to the work.
 
 ## What the harness corrects

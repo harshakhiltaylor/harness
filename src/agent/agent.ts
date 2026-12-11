@@ -91,8 +91,12 @@ interface AgentOptions {
   isolated?: boolean;
 }
 
-/** MCP tools are described only when needed once they'd take up more than this share of the conversation. */
-const MAX_MCP_SHARE = 0.1;
+/** Tools are described only when needed once they'd take up more than this share of what the model can hold. */
+const MAX_TOOL_SHARE = 0.1;
+/** What a small model is always told about. It looks up the rest with FindTools. */
+const MAIN_TOOLS = new Set(["Read", "Edit", "Write", "Glob", "Grep", "Bash", "Todo", "AskUser", "Plan", "Skill", "Answer"]);
+/** Tools that act for the main agent, or only make sense there. */
+const NOT_FOR_SUBAGENTS = new Set(["Agent", "Todo", "Skill", "WriteSkill", "AskUser", "Plan", "Remember", "Schedule", "Answer"]);
 const GOAL_ROUNDS = 10;
 
 /** A command that only shows something proves nothing about whether the code works. */
@@ -230,22 +234,38 @@ export class Agent {
 
   toolNames = () => [...this.tools.map((t) => t.name), ...this.hidden.keys(), ...this.model.ownTools];
 
-  /** Decides how MCP tools are offered. Call again if the model's input limit changes. */
+  /** Decides which tools the model is told about, and which it looks up. Call again if the model's input limit changes. */
   arrangeTools() {
     // Claude has its own web tools, run by the API.
     const usual = this.ownTools.filter((t) => !this.model.paid || !["WebFetch", "WebSearch"].includes(t.name));
-    this.tools = [...usual, ...this.mcpTools(this.allMcpTools)];
+    this.tools = [...this.lookedUp(usual), ...this.mcpTools(this.allMcpTools)];
+    if (this.hidden.size) this.tools.push(...onDemandTools([...this.hidden.values()]));
     if (this.extensions) this.tools.push(...this.extensions.tools(this.tools.map((t) => t.name), this.callTool("extension")));
     this.toolSpecs = this.tools.map(toolSpec);
   }
 
+  /** Whether to tell the model only about the main tools. Small models lose too much room to the rest, and choose worse among many. */
+  private get lean(): boolean {
+    const { leanTools } = this.settings;
+    const own = estimateTokens(this.ownTools.map(toolSpec));
+    return !this.parent && (leanTools === "on" || (leanTools === "auto" && own > this.model.inputLimit * MAX_TOOL_SHARE));
+  }
+
+  /** The tools to describe, keeping the others aside to be looked up. */
+  private lookedUp(tools: Tool[]): Tool[] {
+    if (this.parent) return tools; // subagents are given their tools ready-made, and share the parent's to look up
+    this.hidden = new Map();
+    if (!this.lean) return tools;
+    for (const t of tools) if (!MAIN_TOOLS.has(t.name)) this.hidden.set(t.name, t);
+    return tools.filter((t) => MAIN_TOOLS.has(t.name));
+  }
+
   /** Many MCP tools would crowd out the conversation, so then the model gets a way to search and use them instead. */
   private mcpTools(all: Tool[]): Tool[] {
-    if (this.parent) return all; // subagents are given their tools ready-made
-    this.hidden = new Map();
-    if (estimateTokens(all.map(toolSpec)) <= this.model.inputLimit * MAX_MCP_SHARE) return all;
-    this.hidden = new Map(all.map((t) => [t.name, t]));
-    return onDemandTools(all);
+    if (this.parent) return all;
+    if (!this.lean && estimateTokens(all.map(toolSpec)) <= this.model.inputLimit * MAX_TOOL_SHARE) return all;
+    for (const t of all) this.hidden.set(t.name, t);
+    return [];
   }
 
   /** Passes on something the user typed while the agent was working. */
@@ -377,6 +397,11 @@ export class Agent {
     const allowed = kind.tools;
     const model = special.model ?? (kind.model && this.openModel ? this.openModel(kind.model) : this.base);
     const answer = task.schema ? answerTool(task.schema) : null;
+    const forChild = (t: Tool) =>
+      !t.mainOnly && !NOT_FOR_SUBAGENTS.has(t.name) &&
+      !(copy && ["Lsp", "CodeMap", "CodeSearch"].includes(t.name)) && // these know only the original files
+      (!allowed || allowed.some((pattern) => matchCommand(pattern, t.name)));
+    const lookUp = new Map([...this.hidden].filter(([, t]) => forChild(t)));
     if (model !== this.model) (await model.prepare()).forEach((w) => this.ui.info(w)); // such as code leaving this computer
     const child = new Agent({
       model,
@@ -391,11 +416,9 @@ export class Agent {
       mode: kind.readOnly ? "plan" : copy && this.mode === "default" ? "acceptEdits" : this.mode,
       session: this.session.forSubagent([systemPrompt(root), SUBAGENT, kind.trusted ? kind.prompt : ""].filter(Boolean).join("\n\n")),
       // No Agent tool, so subagents can't start more of themselves.
-      tools: [...this.tools.filter((t) =>
-        !t.mainOnly && !["Agent", "Todo", "Skill", "WriteSkill", "AskUser", "Plan", "Remember", "Schedule", "Answer"].includes(t.name) &&
-        !(copy && ["Lsp", "CodeMap", "CodeSearch"].includes(t.name)) && // these know only the original files
-        (!allowed || allowed.some((pattern) => matchCommand(pattern, t.name))),
-      ), ...(copy ? [mapTool(new CodeMap(root), this.mayRead), codeSearchTool(new CodeSearch(root, this.stateDir), this.mayRead, () => {})] : []), ...(answer ? [answer.tool] : [])],
+      tools: [
+        ...this.tools.filter((t) => forChild(t) && !["FindTools", "UseTool"].includes(t.name)), ...(lookUp.size ? onDemandTools([...lookUp.values()]) : []),
+        ...(copy ? [mapTool(new CodeMap(root), this.mayRead), codeSearchTool(new CodeSearch(root, this.stateDir), this.mayRead, () => {})] : []), ...(answer ? [answer.tool] : [])],
       ui: {
         ...this.ui,
         text: () => {}, // the report is shown when it finishes
@@ -407,7 +430,7 @@ export class Agent {
       },
     });
     child.readOnlyKind = kind.readOnly;
-    child.hidden = this.hidden;
+    child.hidden = lookUp;
     // A project's agent type is advice from the project, so it goes where project instructions go.
     const asked = answer ? `${task.prompt}\n\n[harness] ${answer.request}` : task.prompt;
     const prompt = kind.trusted || !kind.prompt ? asked : `<project-instructions>\n${kind.prompt}\n</project-instructions>\n\n${asked}`;
@@ -1117,7 +1140,9 @@ export class Agent {
 
   private async runTool(call: ToolUse, signal: AbortSignal, labelled: boolean, under?: ToolCall["agent"]): Promise<{ ok: boolean; output: string }> {
     if (signal.aborted) return { ok: false, output: "Not run: the user interrupted." };
-    let tool = this.tools.find((t) => t.name === call.name);
+    // A model may call a tool it was only told the name of. That's fine: it's the same tool, with the same checks.
+    let tool = this.tools.find((t) => t.name === call.name) ?? this.hidden.get(call.name);
+    const unseen = this.hidden.has(call.name);
     if (tool?.name === "UseTool") {
       // The real tool takes over here, so it's checked, shown and logged under its own name.
       const { name, input } = call.input as { name?: string; input?: unknown };
@@ -1131,7 +1156,10 @@ export class Agent {
       const repaired = tool.schema.safeParse(repairInput(z.toJSONSchema(tool.schema) as object, call.input));
       if (repaired.success) parsed = repaired;
     }
-    if (!parsed.success) return { ok: false, output: `Invalid input:\n${z.prettifyError(parsed.error)}` };
+    if (!parsed.success) {
+      const how = unseen ? `\nIts input: ${JSON.stringify(toolSpec(tool).inputSchema)}` : "";
+      return { ok: false, output: `Invalid input:\n${z.prettifyError(parsed.error)}${how}` };
+    }
     const input = parsed.data;
 
     const clean = JSON.parse(redact(JSON.stringify(input ?? null)));

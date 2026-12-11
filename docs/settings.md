@@ -49,6 +49,7 @@ Set `HARNESS_HOME` to keep settings, conversations and notes somewhere else.
 | `permissions` | | [Rules](permissions.md#rules): `allow`, `ask` and `deny` |
 | `scripts` | `true` | Lets the model write [scripts](orchestration.md#scripts) that call its tools |
 | `autoMemory` | `false` | Lets the model keep [notes](extending.md#memory) without asking |
+| `leanTools` | `auto` | `"on"` describes only the main tools to the model, which [looks up the rest](local-models.md#conversation-size). `"auto"` does that when all of them would take more than a tenth of what the model holds |
 | `memoryLimit` | `4000` | The most characters of [notes](extending.md#memory) that every conversation gets |
 | `reviewEvery` | `10` | Every this many requests, [looks back](ways-of-working.md#looking-back) for notes and skills worth keeping. `0` turns it off |
 | `reviewModel` | | The model for that, such as a cheaper one. Defaults to the one in use |

@@ -1,13 +1,21 @@
-// With many MCP tools, the model searches for the one it needs instead of being told about all of them.
+// With many tools, or a small model, the model searches for the one it needs instead of being told about all of them.
 import { z } from "zod";
 import { type Tool, tool, toolSpec } from "../tool.ts";
 
+/** The first sentence, which says what a tool is for. */
+const gist = (text: string) => text.split(/(?<=[.!?])\s/)[0]!.slice(0, 160);
+
 export function onDemandTools(all: Tool[]): Tool[] {
-  const servers = [...new Set(all.map((t) => t.name.split("__")[1] ?? t.name))];
+  const own = all.filter((t) => !t.name.startsWith("mcp__"));
+  const servers = [...new Set(all.filter((t) => t.name.startsWith("mcp__")).map((t) => t.name.split("__")[1]!))];
+  const listed = [
+    ...(own.length ? [`These, by name:\n${own.map((t) => `- ${t.name}: ${gist(t.description)}`).join("\n")}`] : []),
+    ...(servers.length ? [`${all.length - own.length} tools from these MCP servers: ${servers.join(", ")}.`] : []),
+  ];
   return [
     tool({
       name: "FindTools",
-      description: `Search ${all.length} more tools from these MCP servers: ${servers.join(", ")}. Returns how to call the best matches with UseTool.`,
+      description: `Look up more tools, to see how to call them with UseTool. ${listed.join("\n")}`,
       schema: z.strictObject({ query: z.string().min(1).describe("Words from the tool's name or purpose") }),
       action: () => ({ kind: "internal" }),
       preview: (i) => i.query,
