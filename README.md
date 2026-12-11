@@ -7,7 +7,7 @@ computer.
 your extensions run in a sandboxed process that can only ask for tool calls. Each of those goes through the same permission check
 as the model's own. [How that works](docs/orchestration.md).
 
-The design follows Claude Code's public documentation, with ideas from [Pi](https://github.com/earendil-works/pi). The code is our own.
+The design follows Claude Code's public documentation, with ideas from [other coding agents](docs/architecture.md#what-it-owes-to-others). The code is our own.
 
 ## Run it
 
@@ -31,6 +31,12 @@ Type `/doctor` in a session to check that everything works, and `/help` for the 
 - **Works on your code:** reads, searches and edits files, runs commands, uses language servers, reads PDFs and notebooks.
 - **Asks first.** Edits and commands need your approval, and commands run in a sandbox without network access.
 - **Plans, undoes, rewinds.** Plan mode changes nothing until you agree. `/rewind` goes back to any earlier request, along with the files, including those that commands changed.
+- **Checks its own work.** Your formatter, linter and tests run after each change, and failures go back to the model.
+- **Works until it's done.** `/goal` goes on until a command succeeds, or an independent check finds nothing missing.
+- **Lets models compete.** `/race` runs several attempts in separate copies, tests each, and you choose.
+- **Finds its way around.** It has a ranked map of the code, and a search by description that runs on your computer.
+- **Stays within a role.** `/role tests` can change tests but not the code they test, and the harness enforces it.
+- **Takes requests from your editor,** asks another model for a second opinion, and can commit each request separately.
 - **Keeps every attempt.** `/tree` switches between branches of a conversation, files included.
 - **Survives a crash.** An interrupted request can be picked up where it stopped.
 - **Works with local models:** Ollama, LM Studio, llama.cpp, Jan, vLLM, or any server with an OpenAI-style API.
@@ -44,7 +50,7 @@ Type `/doctor` in a session to check that everything works, and `/help` for the 
 ## Documentation
 
 Start with [Getting started](docs/getting-started.md). [All pages](docs/README.md):
-[interface](docs/interface.md), [commands](docs/commands.md), [tools](docs/tools.md), [permissions and safety](docs/permissions.md),
+[interface](docs/interface.md), [ways of working](docs/ways-of-working.md), [commands](docs/commands.md), [tools](docs/tools.md), [permissions and safety](docs/permissions.md),
 [settings](docs/settings.md), [local models](docs/local-models.md), [extending](docs/extending.md),
 [scripts and workflows](docs/orchestration.md), [comparing models](docs/evals.md), [scripting](docs/scripting.md),
 [architecture](docs/architecture.md), [known limits](docs/limits.md).

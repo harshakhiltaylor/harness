@@ -12,6 +12,8 @@
 - **A web page can try to mislead the model.** The other checks still apply. A page address can also carry information out, so look at it before you approve a site.
 - **`auto` mode relies on a model's judgement,** which can be wrong.
 - **`/undo`, `/rewind` and `/tree` cover files that commands changed, within limits.** Left out are files that git ignores, links, files above 1 MB, background jobs, and commands that change more than 200 files or 20 MB. Projects with more than 10,000 files or 64 MB aren't covered at all. When a changed file can't be brought back, the model is told in the command's result. Commit first if it matters.
+- **`/watch` can't tell who wrote a comment.** It ignores changes to more than three files at once, but another program that writes one file can give the model an instruction. Approvals still apply.
+- **A role's file limits cover the file tools.** Commands that could change files ask every time instead, so read them.
 - **Saved conversations contain earlier versions of edited files.** Only your user account can read them.
 
 ## Cost
@@ -29,7 +31,10 @@
 - `git init`, `git config` and `git remote add` fail in the sandbox, because git's settings are protected.
 - PDFs are read as text. Scanned pages have none.
 - `WebFetch` doesn't run a page's scripts, so some pages come out empty.
-- A subagent's separate copy holds only committed files. Ignored ones such as `node_modules` are missing.
+- A subagent's separate copy holds only committed files. Ignored ones are missing, apart from installed packages.
+- `CodeMap` and `CodeSearch` work in projects with up to 20,000 files, and find definitions by how lines look. Unusual code can be missed.
+- `/redo` doesn't survive a restart.
+- A goal without a command is checked by a model, which can be wrong. Name a command where you can.
 - MCP servers that need a browser sign-in aren't supported. Use a token in `headers`.
 - Scheduled prompts stop when you quit.
 - In full screen, hold Option (Fn in some terminals) to select text with the mouse.

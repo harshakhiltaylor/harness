@@ -11,18 +11,18 @@ TypeScript, run directly by Node without a build step. Three packages are used: 
 ```
 src/
 ├── cli.ts           command-line options; puts the parts together
-├── app/             an interactive session, and /doctor
-├── commands/        slash commands: conversation, settings, status
-├── agent/           the loop, conversations, subagents' copies, memory, scheduling
+├── app/             an interactive session, comments from an editor, and /doctor
+├── commands/        slash commands: conversation, ways of working, settings, status
+├── agent/           the loop, conversations, subagents' copies, checks, commits, races, memory, scheduling
 ├── models/          Claude, local models, and correcting their tool calls
 ├── tools/
 │   ├── files/       Read, Edit, Write, NotebookEdit, PDFs, undo, finding what commands changed
-│   ├── search/      Glob, Grep
+│   ├── search/      Glob, Grep, the map of the code, search by description
 │   ├── shell/       Bash, background jobs
 │   ├── code/        language servers
 │   ├── web/         WebFetch, WebSearch
 │   ├── user/        AskUser, Plan, Todo
-│   └── agent/       Agent, Script, Skill, Remember, Schedule, Answer, MCP tools on demand
+│   └── agent/       Agent, Consult, Script, Skill, Remember, Schedule, Answer, MCP tools on demand
 ├── safety/          permission rules, reading shell commands, the sandbox, paths, secrets
 ├── scripts/         the sandboxed process that scripts, workflows and extensions run in
 ├── extensions/      skills, agent types, styles, hooks, MCP servers, plugins, workflows, your own extensions
@@ -32,7 +32,7 @@ src/
     ├── plain.ts     the simple interface
     ├── rpc.ts       the interface for other programs
     └── terminal/    the full interface
-builtin/             skills, commands, styles and workflows that come with the harness
+builtin/             skills, commands, styles, roles and workflows that come with the harness
 examples/            an extension, tasks for `harness eval`, and a client for `--rpc`
 test/                tests, and simulated model servers
 ```
@@ -70,9 +70,11 @@ test/                tests, and simulated model servers
 
 ## What it owes to others
 
-The design follows Claude Code's public documentation. Letting the model write code that calls tools, extensions in TypeScript, choosing models by phase, keeping recent messages when summarizing, a tree of requests, and control over stdin and stdout are ideas from [Pi](https://github.com/earendil-works/pi) (MIT licence). No code was copied.
+The design follows Claude Code's public documentation. Letting the model write code that calls tools, extensions in TypeScript, choosing models by phase, keeping recent messages when summarizing, a tree of requests, and control over stdin and stdout are ideas from [Pi](https://github.com/earendil-works/pi) (MIT licence). The map of the code and requests from comments come from [Aider](https://aider.chat/docs/repomap.html), competing attempts and debugging from evidence from [Cursor](https://cursor.com/docs/configuration/worktrees), roles and search by meaning from [Roo Code](https://docs.roocode.com/features/custom-modes), handing over to a new conversation and the second opinion from Amp, and profiles from Codex. No code was copied.
 
 The main difference: Pi's extensions run with your full access, and Pi leaves isolation and approvals to you. Here that code is sandboxed and every effect is checked. The price is that extensions can do less. They say what to show, for example, and the harness draws it.
+
+Some of these work differently here. A race runs your checks in every copy before you choose. A goal without a command is judged by a subagent that never sees the model's claims. Roles are enforced in the permission check, so that a project can add one but never loosen anything with it. Search by meaning refuses to send code to another computer.
 
 ## Adding a tool
 
