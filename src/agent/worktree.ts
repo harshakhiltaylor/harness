@@ -20,8 +20,22 @@ export function git(cwd: string, ...args: string[]): Promise<string> {
 export interface Worktree {
   /** The project folder inside the copy. */
   root: string;
+  branch: string;
   /** Saves changes to a branch and removes the copy. Describes what happened, for the model. */
   finish(title: string): Promise<string>;
+}
+
+/** Installed packages are ignored by git, so the copy lacks them, and tests couldn't run. The sandbox keeps them from being changed through the link. */
+async function linkPackages(from: string, to: string): Promise<string[]> {
+  const links: string[] = [];
+  for (const name of ["node_modules", ".venv", "venv", "vendor"]) {
+    const [original, link] = [path.join(from, name), path.join(to, name)];
+    if (!fs.statSync(original, { throwIfNoEntry: false })?.isDirectory() || fs.lstatSync(link, { throwIfNoEntry: false }) || !fs.existsSync(to)) continue;
+    if (await git(from, "check-ignore", "-q", name).then(() => false, () => true)) continue;
+    fs.symlinkSync(original, link);
+    links.push(link);
+  }
+  return links;
 }
 
 /** A separate copy of the project's last commit, so an agent can work without touching your files. */
@@ -36,15 +50,19 @@ export async function createWorktree(root: string, id: string): Promise<Worktree
   const copy = path.join(parent, path.basename(top));
   const branch = `harness/${id}`;
   await git(top, "worktree", "add", "-q", "-b", branch, copy, base);
+  const inside = path.join(copy, path.relative(fs.realpathSync.native(top), root));
+  const links = await linkPackages(root, inside);
   // Looked up now, before the agent can touch the copy: its .git file could later point at a repository it made.
   const gitDir = await git(copy, "rev-parse", "--absolute-git-dir");
   const inCopy = (...args: string[]) => git(copy, `--git-dir=${gitDir}`, `--work-tree=${copy}`, ...args);
 
   return {
-    root: path.join(copy, path.relative(fs.realpathSync.native(top), root)),
+    branch,
+    root: inside,
     async finish(title) {
       let saved = false;
       try {
+        for (const link of links) if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmSync(link);
         await inCopy("add", "-A");
         const stat = await inCopy("diff", "--cached", "--stat", "--no-ext-diff", "--no-textconv", base);
         const committed = (await inCopy("rev-parse", "HEAD")) !== base;
@@ -71,3 +89,36 @@ export async function createWorktree(root: string, id: string): Promise<Worktree
     },
   };
 }
+
+/** Whatever the user configured, patches look the same. */
+const PLAIN = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+
+export interface Difference {
+  /** Such as "3 files changed, 20 insertions(+)". */
+  stat: string;
+  patch: string;
+}
+
+/** What a branch changed since it left the current commit. Null if there is no such branch. */
+export async function branchChanges(root: string, branch: string): Promise<Difference | null> {
+  const safe = PLAIN;
+  try {
+    return { stat: (await git(root, "diff", "--shortstat", ...safe, `HEAD...${branch}`)).trim(), patch: await git(root, "diff", ...safe, `HEAD...${branch}`) };
+  } catch {
+    return null;
+  }
+}
+
+/** Makes the same changes in the project's files, without committing. All or nothing. */
+export async function applyBranch(root: string, branch: string): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-patch-"));
+  try {
+    const file = path.join(dir, "patch");
+    await git(root, "diff", "--binary", ...PLAIN, `--output=${file}`, `HEAD...${branch}`);
+    await git(await git(root, "rev-parse", "--show-toplevel"), "apply", "--whitespace=nowarn", file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export const deleteBranch = (root: string, branch: string) => git(root, "branch", "-q", "-D", branch);
