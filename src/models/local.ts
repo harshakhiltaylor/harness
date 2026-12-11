@@ -116,6 +116,15 @@ export async function installed(server: Server): Promise<string[]> {
   return (await getJson(server, "/models", signal)).data.map((m: any) => m.id);
 }
 
+/** Turns texts into vectors that are close when the meaning is. */
+export async function embed(server: Server, model: string, texts: string[], signal: AbortSignal): Promise<number[][]> {
+  const ollama = server.api === "ollama";
+  const reply = JSON.parse(await readAll(await call(server, model, "POST", ollama ? "/api/embed" : "/embeddings", { model, input: texts }, signal)));
+  const vectors = ollama ? reply.embeddings : reply.data?.map((d: any) => d.embedding);
+  if (!Array.isArray(vectors) || !vectors.every((v) => Array.isArray(v) && v.length)) throw new ModelError(`${model} gave no vectors. Is it an embedding model?`);
+  return vectors;
+}
+
 interface Collected {
   sorter: TextSorter;
   calls: { id?: string; name: string; input: unknown; problem?: string }[];

@@ -2,8 +2,8 @@
 import { type ClaudeModel, isClaude, PRICES, type Settings } from "../config/settings.ts";
 import { webAccess } from "../safety/permissions.ts";
 import { Claude } from "./claude.ts";
-import { installed, LocalModel, type Server } from "./local.ts";
-import type { Model } from "./model.ts";
+import { embed, installed, isThisComputer, LocalModel, type Server } from "./local.ts";
+import { type Model, ModelError } from "./model.ts";
 
 /** Programs that run models locally, at the addresses they use by default. */
 const USUAL: Settings["servers"] = {
@@ -45,6 +45,22 @@ export function openModel(name: string, settings: Settings): Model {
     throw new Error(`Unknown model "${name}". Use ${Object.keys(PRICES).join(", ")}, or a local one such as ${example}. /model lists what's installed.`);
   }
   return new LocalModel(server, name.slice(slash + 1));
+}
+
+/** The embedding model from the settings. It sees the whole project, so it has to run on this computer. */
+export function openEmbedder(settings: Settings): ((texts: string[], asQuery: boolean, signal: AbortSignal) => Promise<number[][]>) | null {
+  const name = settings.embedModel;
+  if (!name) return null;
+  const slash = name.indexOf("/");
+  const server = servers(settings).find((s) => s.name === name.slice(0, slash));
+  const id = name.slice(slash + 1);
+  return async (texts, asQuery, signal) => {
+    if (!server) throw new ModelError(`embedModel names no server: ${name}`);
+    if (!isThisComputer(new URL(server.url).hostname) || /[:-]cloud$/.test(id)) throw new ModelError("embedModel has to run on this computer, because it gets all your code");
+    // These want to be told which is which.
+    const mark = /nomic/i.test(id) ? (asQuery ? "search_query: " : "search_document: ") : "";
+    return embed(server, id, texts.map((t) => mark + t), signal);
+  };
 }
 
 /** Every model that can be used right now. Asks each local server what it has, without loading anything. */
