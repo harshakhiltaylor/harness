@@ -24,7 +24,7 @@ export interface AppParts {
   during(typed: (text: string) => void): void;
 }
 
-export async function makeApp(lines: string[], script: Reply[], more: Partial<AppParts>) {
+export async function makeApp(lines: string[], script: (Reply | ((body: any) => Reply))[], more: Partial<AppParts>) {
   const api = await mockApi(script);
   cleanups.push(api.close);
   const settings = loadSettings(root, state);
