@@ -7,7 +7,7 @@ import { redact } from "../safety/text.ts";
 import type { ThemeName } from "../ui/theme.ts";
 import type { Command } from "./command.ts";
 
-const EFFORTS: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
+export const EFFORTS: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const THEMES: ThemeName[] = ["dark", "light", "high-contrast", "plain"];
 
 export const settingsCommands = (app: App): Record<string, Command> => ({
@@ -98,10 +98,15 @@ async function chooseModel(app: App, name: string) {
     if (at === null) return;
     name = names[at]!;
   }
-  const next = openModel(name, settings);
+  await useModel(app, name);
+  app.print(`Model: ${app.parts.model.name}`);
+}
+
+/** Changes to another model, if it can be used. */
+export async function useModel(app: App, name: string) {
+  const next = openModel(name, app.parts.settings);
   if (await app.check(next)) {
     app.parts.model = next;
     app.agent.setModel(next);
   }
-  app.print(`Model: ${app.parts.model.name}`);
 }

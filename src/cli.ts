@@ -4,6 +4,7 @@ import readline from "node:readline/promises";
 import { parseArgs, styleText } from "node:util";
 import { Session } from "./agent/session.ts";
 import type { UI } from "./agent/types.ts";
+import { ownVersion, serveAcp } from "./app/acp.ts";
 import { type App, explain, toMode } from "./app/app.ts";
 import { openApp } from "./app/open.ts";
 import { readGoal } from "./commands/work.ts";
@@ -44,6 +45,7 @@ const USAGE = `Usage: harness [options]
       --fullscreen       Use the whole window, with its own scrolling
       --plain            Use the simple interface
       --rpc              For other programs: commands and events as JSON, one a line
+      --acp              For editors such as Zed, JetBrains IDEs and Neovim: the Agent Client Protocol
   -h, --help             Show this help`;
 
 async function main() {
@@ -65,6 +67,7 @@ async function main() {
       fullscreen: { type: "boolean" },
       plain: { type: "boolean" },
       rpc: { type: "boolean" },
+      acp: { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -92,6 +95,12 @@ async function main() {
     }
     return { root, settings };
   };
+  if (values.acp) {
+    if (values.rpc || values.print !== undefined) throw new Error("Use one of --acp, --rpc and --print.");
+    for (const name of ["SIGTERM", "SIGHUP"] as const) process.on(name, () => process.exit(1));
+    await serveAcp(process.stdin, (line) => void process.stdout.write(`${line}\n`), { version: ownVersion(), settingsFor, open: openApp });
+    process.exit();
+  }
   const { root, settings } = settingsFor(process.cwd());
   const interactive = values.print === undefined;
   if (interactive && values["json-schema"]) throw new Error("--json-schema needs --print.");
